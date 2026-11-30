@@ -117,7 +117,8 @@ func runEdit(cmd *cobra.Command, c client.Caller, name string) error {
 		}
 	}
 
-	if len(params) == 2 {
+	// params always holds "name"; anything beyond it is a change.
+	if len(params) == 1 {
 		fmt.Println("No changes specified.")
 		return nil
 	}
