@@ -103,6 +103,23 @@ $ echo "ghp_abc123def456" | tsm add --name github-pat \
 Secret 'GitHub PAT' added (id: github-pat).
 ```
 
+### Updating a secret
+
+`tsm edit <id>` with no flags opens the interactive TUI. To change a secret without the TUI, use flags. `tsm edit` changes only the fields that you name.
+
+`tsm edit` takes a new value from a file or from stdin, never from a flag. It reads stdin only when you give `--from-file -`. It refuses an empty value.
+
+```bash
+$ tsm edit openai-api-key --from-file ~/secrets/openai-new.txt
+Secret 'openai-api-key' updated.
+
+$ pbpaste | tsm edit github-pat --from-file - --description "Rotated token"
+Secret 'github-pat' updated.
+
+$ tsm edit github-pat --tags github,ci --no-confirm
+Secret 'github-pat' updated.
+```
+
 ### Listing
 
 ```bash

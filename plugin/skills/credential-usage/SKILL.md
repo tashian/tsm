@@ -5,7 +5,7 @@ description: Use whenever a task needs an API key, token, password, database URL
 
 # Using credentials from the tsm vault
 
-`tsm` is a Touch ID-gated secrets vault on this Mac. The user installed this plugin so you pull credentials from it instead of asking for them. `tsm list`, `tsm get`, and `tsm status` are allowlisted for you. `tsm run` is not, because it runs whatever command follows `--`, so the user approves each one; every other subcommand (`add`, `edit`, `remove`, `reset`, `init`, `config set`) changes the vault and is the user's to run. The first vault access in a session blocks on a system Touch ID dialog until the user responds. Do not kill or retry it. The dialog shows the command that receives the secret, so keep that command short and readable: the user approves what the dialog shows.
+`tsm` is a Touch ID-gated secrets vault on this Mac. The user installed this plugin so you pull credentials from it instead of asking for them. `tsm list`, `tsm get`, and `tsm status` are allowlisted for you. `tsm run` is not, because it runs whatever command follows `--`, so the user approves each one. `tsm edit <name> --from-file <path>` is allowlisted too, and is yours to run only when the user asks you to update or rotate an entry's value (see "Replacing an existing entry's value"). Every other vault change (`add`, other `edit` flags, `remove`, `reset`, `init`, `config set`) is the user's to run. The first vault access in a session blocks on a system Touch ID dialog until the user responds. Do not kill or retry it. The dialog shows the command that receives the secret, so keep that command short and readable: the user approves what the dialog shows.
 
 ## Workflow
 
@@ -77,6 +77,18 @@ Use it for the task in hand, then hand off the save. The value must not pass thr
    (`pbpaste | tsm add --no-input --name <kebab-id> --display-name "<Display Name>"` if they would rather copy it from chat.)
 
 For a missing entry whose value you do not have, give the user a `tsm add --name <kebab-id> --display-name "…"` line; without `--from-file` it prompts interactively and never touches argv.
+
+## Replacing an existing entry's value
+
+When the user asks you to update or rotate a credential that `tsm list` already shows, do it yourself; do not send them to the TUI. Get the new value into a `mktemp` file without passing it through a command line (your file-editing tool for a pasted value, a redirect for one a rotation command prints), then:
+
+```bash
+tsm edit <name> --from-file "$F"; rm -f "$F"
+```
+
+(`pbpaste | tsm edit <name> --from-file -` if the value is on the user's clipboard. Stdin is read only with `--from-file -`.)
+
+Only the value changes; the description, tags, and confirm gate stay as they are. Add `--description "…"` to the same command if the old one is now wrong. There is no `--value` flag, an empty value is refused, and the old value is gone once the command succeeds, so check that the new one works first when you can. Do not use `edit` to create an entry or to change `confirm`.
 
 ## What to tell the user
 

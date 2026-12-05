@@ -6,6 +6,7 @@
       "Bash(tsm status)",
       "Bash(tsm status:*)",
       "Bash(tsm get:*)",
+      "Bash(tsm edit * --from-file *)",
       "Bash(tsm log)",
       "Bash(tsm log:*)",
       "Bash(tsm lock)",
