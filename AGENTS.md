@@ -71,7 +71,7 @@ Backward-compatible JSON. `Secret.displayName` has a custom decoder defaulting t
 ## Conventions
 
 - **TDD on both sides.** New features get a failing test first — Swift tests in `Tests/tsmdTests/`, Go tests as `*_test.go` next to the command or helper. The daemon already has full coverage; many CLI commands in `cmd/` were written before this convention and lack tests — backfill tests when you touch one of them.
-- **No `--value` flag on `tsm add`.** Secrets must come from TUI, stdin, or `--from-file`. Flag values would leak into shell history and `/proc/<pid>/cmdline`.
+- **No `--value` flag on `tsm add` or `tsm edit`.** Secrets must come from TUI, stdin, or `--from-file`. `tsm edit` reads stdin only for `--from-file -`, because agents run metadata-only edits with a non-TTY stdin. Flag values would leak into shell history and `/proc/<pid>/cmdline`.
 - **JSON-RPC keys are snake_case** (`display_name`, `ttl_remaining_seconds`). Swift uses `CodingKeys` to map; Go uses struct tags.
 - **One responsibility per file.** Each `cmd/*.go` and `tsmd/Sources/tsmd/*.swift` does one thing.
 - **Frequent commits.** Commit messages use Conventional Commits (`feat(tsm):`, `feat(tsmd):`, `fix(tsmd):`, etc.).
