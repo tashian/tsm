@@ -5,7 +5,7 @@ description: Use whenever a task needs an API key, token, password, database URL
 
 # Using credentials from the tsm vault
 
-`tsm` is a Touch ID-gated secrets vault on this Mac. The user installed this plugin so you pull credentials from it instead of asking for them. `tsm list`, `tsm get`, and `tsm status` are allowlisted for you. `tsm run` is not, because it runs whatever command follows `--`, so the user approves each one. `tsm edit <name> --from-file <path>` is allowlisted too, and is yours to run only when the user asks you to update or rotate an entry's value (see "Replacing an existing entry's value"). Every other vault change (`add`, other `edit` flags, `remove`, `reset`, `init`, `config set`) is the user's to run. The first vault access in a session blocks on a system Touch ID dialog until the user responds. Do not kill or retry it. The dialog shows the command that receives the secret, so keep that command short and readable: the user approves what the dialog shows.
+`tsm` is a Touch ID-gated secrets vault on this Mac. The user installed this plugin so you pull credentials from it instead of asking for them. `tsm list`, `tsm get`, `tsm status`, and `tsm config get ttl` are allowlisted for you. `tsm run` is not, because it runs whatever command follows `--`, so the user approves each one. `tsm edit <name> --from-file <path>` is allowlisted too, and is yours to run only when the user asks you to update or rotate an entry's value (see "Replacing an existing entry's value"). Every other vault change (`add`, other `edit` flags, `remove`, `reset`, `init`, `config set`) is the user's to run; for `config set ttl`, see "Changing the unlock window". The first vault access in a session blocks on a system Touch ID dialog until the user responds. Do not kill or retry it. The dialog shows the command that receives the secret, so keep that command short and readable: the user approves what the dialog shows.
 
 ## Workflow
 
@@ -89,6 +89,18 @@ tsm edit <name> --from-file "$F"; rm -f "$F"
 (`pbpaste | tsm edit <name> --from-file -` if the value is on the user's clipboard. Stdin is read only with `--from-file -`.)
 
 Only the value changes; the description, tags, and confirm gate stay as they are. Add `--description "…"` to the same command if the old one is now wrong. There is no `--value` flag, an empty value is refused, and the old value is gone once the command succeeds, so check that the new one works first when you can. Do not use `edit` to create an entry or to change `confirm`.
+
+## Changing the unlock window (TTL)
+
+The TTL is how long one Touch ID approval keeps the vault unlocked. When the user wants fewer prompts or a longer or shorter window:
+
+- Read it with `tsm config get ttl` (prints a Go duration such as `1h0m0s`). `tsm status --json` gives `ttl_remaining_seconds` for this session.
+- Changing it is the user's to run. Give them this exact command, with their duration filled in:
+  ```bash
+  tsm config set ttl 6h
+  ```
+  The key is `ttl`. It is not `vault.ttl`, even though bare `tsm config` nests it under `"vault"`. The value is a Go duration (`45m`, `6h`, `1h30m`). Days (`1d`) and values under one second are refused.
+- It applies at once, to every unlocked session on this Mac. Each session's window is measured from when that session unlocked, so a longer TTL extends the current session with no new Touch ID prompt. A TTL shorter than the time already passed locks those sessions right away. Screen lock and sleep still lock the vault whatever the TTL is.
 
 ## What to tell the user
 
