@@ -118,6 +118,29 @@ final class ModelsTests: XCTestCase {
     }
 }
 
+
+extension ModelsTests {
+    func testSecretMetadata_CarriesTimestamps() throws {
+        let created = Date(timeIntervalSince1970: 1_700_000_000)
+        let updated = Date(timeIntervalSince1970: 1_700_000_600)
+        let secret = Secret(name: "k", value: "v", created: created, updated: updated)
+        let meta = SecretMetadata(from: secret)
+        XCTAssertEqual(meta.created, created)
+        XCTAssertEqual(meta.updated, updated)
+        let json = String(data: try encoder.encode(meta), encoding: .utf8)!
+        XCTAssertTrue(json.contains("\"created\""))
+        XCTAssertTrue(json.contains("\"updated\""))
+        XCTAssertFalse(json.contains("\"value\""))
+    }
+
+    func testSecretMetadata_OmitsUpdatedWhenNeverEdited() throws {
+        let secret = Secret(name: "k", value: "v", created: Date(timeIntervalSince1970: 1_700_000_000))
+        let json = String(data: try encoder.encode(SecretMetadata(from: secret)), encoding: .utf8)!
+        XCTAssertTrue(json.contains("\"created\""))
+        XCTAssertFalse(json.contains("\"updated\""))
+    }
+}
+
 final class VaultConfigDecodingTests: XCTestCase {
     func testDecodesTTLSeconds() throws {
         let json = #"{"ttl_seconds": 1200}"#.data(using: .utf8)!

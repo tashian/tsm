@@ -48,9 +48,11 @@ struct SecretMetadata: Codable, Equatable, Sendable {
     let description: String
     let confirm: Bool
     let tags: [String]
+    let created: Date
+    let updated: Date?
 
     enum CodingKeys: String, CodingKey {
-        case name, description, confirm, tags
+        case name, description, confirm, tags, created, updated
         case displayName = "display_name"
     }
 
@@ -60,6 +62,8 @@ struct SecretMetadata: Codable, Equatable, Sendable {
         self.description = secret.description
         self.confirm = secret.confirm
         self.tags = secret.tags
+        self.created = secret.created
+        self.updated = secret.updated
     }
 }
 

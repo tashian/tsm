@@ -139,10 +139,15 @@ To search, give one or more terms. `tsm list` shows the secrets where any term a
 ```bash
 $ tsm list github openai --json
 [
-{"name":"openai-api-key","display_name":"OpenAI API key","description":"Production GPT-4 key","confirm":true,"tags":["openai","prod"]},
-{"name":"github-pat","display_name":"GitHub PAT","description":"Read-only token for private repos","confirm":false,"tags":["github"]}
+{"name":"openai-api-key","display_name":"OpenAI API key","description":"Production GPT-4 key","confirm":true,"tags":["openai","prod"],"created":"2026-11-02T18:04:11Z","updated":"2026-12-01T09:30:00Z"},
+{"name":"github-pat","display_name":"GitHub PAT","description":"Read-only token for private repos","confirm":false,"tags":["github"],"created":"2026-11-20T16:45:02Z"}
 ]
 ```
+
+`updated` is absent until you edit an entry. Two flags narrow the list further, and you can use them with terms:
+
+- `--tag <tag>` shows only the secrets with that tag. The whole tag must match (case-insensitive). Repeat the flag to require more than one tag: `tsm list --tag project:acme --tag prod`.
+- `--since <duration>` shows only the secrets that you added or changed in that period: `tsm list --since 15m`.
 
 ### JSON output
 

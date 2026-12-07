@@ -14,9 +14,15 @@ description: Use whenever a task needs an API key, token, password, database URL
 
 ## Workflow
 
-1. **Look before asking.** `tsm list <term>... --json` returns the entries where any term appears in the name, display name, description, or a tag, ignoring case. Pass the service and its synonyms (`tsm list aws amazon --json`). Output is a JSON array of `{"name", "display_name", "description", "confirm", "tags"}`, never values.
+1. **Look before asking.** `tsm list <term>... --json` returns the entries where any term appears in the name, display name, description, or a tag, ignoring case. Pass the service and its synonyms (`tsm list aws amazon --json`). Output is a JSON array of `{"name", "display_name", "description", "confirm", "tags", "created", "updated"}`, never values; `updated` is absent until an entry is edited.
+   - `--tag project:<repo>` keeps only entries with that whole tag (repeat to require several). Try it first when you work in a repo; it can be combined with terms.
+   - `--since 15m` keeps entries created or changed in that window. When the user says they added or fixed an entry, run this instead of listing everything again.
    - One match: use it. Several plausible: ask which. Do not ask for a value while a match exists.
-   - None (`[]`): say so, give the user `tsm add --name <kebab-id> --display-name "…"` (it prompts for the value), and stop.
+   - None (`[]`): say so, give the user the command below, and stop. It prompts for the value, so the user must run it in their own terminal: it does not work through Claude Code's `!` prefix. Fill in a description that says what the credential is and its account or scope, and tag it with the project:
+     ```bash
+     tsm add --name <kebab-id> --display-name "…" --description "<what, which account, which scope>" --tags project:<repo>
+     ```
+   - Only secrets belong in tsm: tokens, keys, passwords, connection strings with a password. Hostnames, API URLs, project ids, ports, and publishable keys are configuration. Never propose storing them in tsm; put them in the project's config or ask the user for them. An entry that is already in tsm is still treated as secret.
    - Failure: exit code 1, empty stdout, and with `--json` stderr holds `{"error": {"code", "name", "message"}}`; `name` is `auth_required`, `auth_unavailable`, `vault_locked`, or `secret_not_found`.
 2. **Pick the carrier** (below). Prefer `tsm run` whenever the tool reads an environment variable.
 3. **Report the task**, not the credential handling (see "What to tell the user").
