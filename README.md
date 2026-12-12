@@ -64,7 +64,6 @@ As you type, the `stored as: …` preview shows you the ID you'll use to retriev
 
 ### Claude Code plugin
 
-This repo doubles as a single-plugin marketplace.
 In Claude Code, run:
 
 ```
@@ -232,25 +231,22 @@ tsm get gh-pat --format "env GITHUB_TOKEN" > "$ENVFILE"
 
 ## Security model
 
-The unit of trust is **you unlocked this vault on purpose**, not **you are logged in**.
-
 The Go CLI (`tsm`) talks JSON-RPC over a Unix socket to a Swift daemon (`tsmd`) that it starts on demand.
 The model is similar to `ssh-agent`.
 
 The vault file is encrypted with AES-GCM.
 The master key lives in the macOS Keychain and requires Touch ID to use.
-It's in the daemon's RAM only while at least one session is unlocked, and never on disk in the clear.
+It's in the daemon's RAM only while at least one session is unlocked, and never on disk in cleartext.
 
 ### What counts as a session?
 
-Unlocking one terminal doesn't unlock another.
-A LaunchAgent, a browser-spawned helper, or a prompt-injected agent in another terminal gets its own Touch ID prompt on your screen, which you can deny.
+Every `tsm` session is scoped to a terminal session, so unlocking `tsm` in one terminal window doesn't allow an attacker in another terminal to access the vault.
 
 Agent harnesses like Claude Code run each command in a fresh process session using `setsid`.
 `tsm` walks up to the terminal's session so all of one agent's commands share an unlock.
 Separate terminal tabs, SSH logins, and `screen` sessions stay separate.
 
-The vault locks automatically when you lock your screen or your Mac goes to sleep.
+The vault locks automatically when you lock your screen or your Mac goes to sleep, or when the TTL is reached.
 
 ### What if an agent is compromised?
 
