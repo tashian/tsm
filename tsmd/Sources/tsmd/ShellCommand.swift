@@ -12,16 +12,42 @@ enum ShellCommand {
     private static let shortValueLetters: Set<Character> = ["o", "O", "C"]
 
     /// Statements Claude Code's Bash tool puts before `eval '<command>'`.
-    private static let wrapperPrefixPatterns: [NSRegularExpression] = [
-        #"^source \S*/\.claude/shell-snapshots/snapshot-[A-Za-z0-9_-]+\.sh 2>/dev/null \|\| true$"#,
-        #"^shopt -u extglob 2>/dev/null \|\| true$"#,
-        #"^\{ \\builtin unalias -- '[A-Za-z0-9_]+'; \\builtin unset -f -- '[A-Za-z0-9_]+'; \} >/dev/null 2>&1 \|\| true$"#,
-    ].map { try! NSRegularExpression(pattern: $0) }
-    /// What Claude Code's Bash tool puts after the eval word.
-    private static let wrapperTrailer = try! NSRegularExpression(pattern: #"^ < /dev/null && pwd -P >\| \S+$"#)
+    /// Each must match one whole top-level statement. HOME stands for the
+    /// user's home directory, so a snapshot or guard folder anywhere else
+    /// does not count. The wrapper changes between Claude Code versions and
+    /// platforms; a statement missing from this list is shown in the dialog,
+    /// not dropped.
+    private static let wrapperStatementPatterns: [String] = [
+        #"source HOME/\.claude/shell-snapshots/snapshot-[A-Za-z0-9_-]+\.sh 2>/dev/null \|\| true"#,
+        #"(?:\\builtin )?shopt -u extglob(?: failglob)? 2>/dev/null \|\| true"#,
+        #"\{ \\builtin unalias -- '[A-Za-z0-9_]+'; \\builtin unset -f -- '[A-Za-z0-9_]+'; \} >/dev/null 2>&1 \|\| true"#,
+        #"\\builtin export BUN_OPTIONS="--smol\$\{BUN_OPTIONS:\+ \$BUN_OPTIONS\}""#,
+        // Puts Claude Code's rm guard folder first on PATH.
+        #"\{ \{ \\builtin test -x HOME/\.claude/rm-guard/([0-9a-f]+)/refuse/rm && \\builtin test -x /bin/sh && \\builtin export PATH=HOME/\.claude/rm-guard/\1/refuse"\$\{PATH:\+:\$PATH\}" && \\builtin shopt -s checkhash; \} 2>/dev/null \|\| :; \}"#,
+    ]
+    /// Drops empty or relative LD_LIBRARY_PATH entries (Linux builds of
+    /// Claude Code). Matched as exact text.
+    static let wrapperLibraryPathStatement = ##"{ 'eval' 'case ":${LD_LIBRARY_PATH:-/}:" in *[:\;[:cntrl:]][!/]*) __cc_lib_rest="${LD_LIBRARY_PATH}:"; __cc_lib_kept=; __cc_lib_drop=; while :; do case "$__cc_lib_rest" in '"'"''"'"') break;; esac; __cc_lib_size=${#__cc_lib_rest}; __cc_lib_entry="${__cc_lib_rest%%[:;[:cntrl:]]*}"; __cc_lib_rest="${__cc_lib_rest#"$__cc_lib_entry"?}"; case $((${#__cc_lib_rest} < __cc_lib_size)) in 0*) __cc_lib_drop=1; break;; esac; case "$__cc_lib_entry" in /*|'"'"'$ORIGIN'"'"'|'"'"'$ORIGIN/'"'"'*|'"'"'${ORIGIN}'"'"'|'"'"'${ORIGIN}/'"'"'*) __cc_lib_kept="${__cc_lib_kept:+${__cc_lib_kept}:}$__cc_lib_entry";; *) __cc_lib_drop=1;; esac; done; case "$__cc_lib_drop" in '"'"''"'"') ;; *) ( LD_LIBRARY_PATH= ) 2>/dev/null && LD_LIBRARY_PATH="${__cc_lib_kept:-/dev/null/none}";; esac; unset -v __cc_lib_rest __cc_lib_kept __cc_lib_entry __cc_lib_size __cc_lib_drop;; esac' 2>/dev/null || :; }"##
+    /// The wrapper's last statement, after `eval '<command>' < /dev/null`.
+    private static let wrapperTrailer = try! NSRegularExpression(pattern: #"\Apwd -P >\| \S+\z"#)
 
-    static func command(fromShellArgv argv: [String]) -> String? {
-        script(fromShellArgv: argv).map(unwrapEval)
+    /// The home directory from the user database, not from $HOME, which the
+    /// first client to start tsmd passes on to it.
+    static let userHome: String = {
+        if let pw = getpwuid(getuid()), let dir = pw.pointee.pw_dir { return String(cString: dir) }
+        return NSHomeDirectory()
+    }()
+
+    private static func wrapperStatementRegexes(home: String) -> [NSRegularExpression] {
+        let escapedHome = NSRegularExpression.escapedPattern(for: home)
+        return wrapperStatementPatterns.map { pattern in
+            let body = pattern.replacingOccurrences(of: "HOME", with: escapedHome)
+            return try! NSRegularExpression(pattern: #"\A(?:"# + body + #")\z"#)
+        }
+    }
+
+    static func command(fromShellArgv argv: [String], home: String = userHome) -> String? {
+        script(fromShellArgv: argv).map { unwrapEval($0, home: home) }
     }
 
     /// The script argument of `<shell> [options] -c [options] <script>`, or
@@ -61,45 +87,112 @@ enum ShellCommand {
     }
 
     /// Returns the command inside Claude Code's Bash tool wrapper:
-    /// `source <snapshot> … && eval '<command>' < /dev/null && pwd -P >| <file>`.
-    /// The script must match that wrapper exactly: only known statements
-    /// before `eval`, one shell word after it, and the known trailer at the
-    /// end. Otherwise the script is returned unchanged, so nothing outside
-    /// the eval word can hide.
-    static func unwrapEval(_ script: String) -> String {
-        guard let found = script.range(of: "eval '") else { return script }
-        guard prefixIsWrapper(String(script[..<found.lowerBound])) else { return script }
-        let chars = Array(script[script.index(before: found.upperBound)...])  // from the opening quote
-        guard let (word, end) = shellWord(chars), matches(wrapperTrailer, String(chars[end...])) else {
-            return script
+    /// `source <snapshot> && … && eval '<command>' < /dev/null && pwd -P >| <file>`.
+    ///
+    /// The script is split into its top-level `&&` statements. The last two
+    /// must be `eval <one word> < /dev/null` and the `pwd -P` trailer;
+    /// otherwise the script is returned unchanged. Statements before them
+    /// that match a known wrapper statement are dropped. Any other statement
+    /// stays, in order, in front of the command, so nothing outside the eval
+    /// word can hide when Claude Code adds a statement this file lacks.
+    static func unwrapEval(_ script: String, home: String = userHome) -> String {
+        guard let statements = topLevelStatements(script), statements.count >= 2,
+              matches(wrapperTrailer, statements[statements.count - 1]),
+              let command = evalWord(statements[statements.count - 2]) else { return script }
+        let known = wrapperStatementRegexes(home: home)
+        let unknown = statements.dropLast(2).filter { statement in
+            statement != wrapperLibraryPathStatement && !known.contains { matches($0, statement) }
         }
+        return (unknown + [command]).joined(separator: " && ")
+    }
+
+    /// The command in `eval <word> < /dev/null`, quoting removed, or nil if
+    /// the statement has any other shape (more words, other redirections).
+    private static func evalWord(_ statement: String) -> String? {
+        guard statement.hasPrefix("eval ") else { return nil }
+        let chars = Array(statement.dropFirst("eval ".count).unicodeScalars)
+        guard let (word, end) = shellWord(chars), end > 0,
+              String(String.UnicodeScalarView(chars[end...])) == " < /dev/null" else { return nil }
         return word
     }
 
-    private static func prefixIsWrapper(_ prefix: String) -> Bool {
-        if prefix.isEmpty { return true }
-        guard prefix.hasSuffix(" && ") else { return false }
-        return prefix.dropLast(" && ".count)
-            .components(separatedBy: " && ")
-            .allSatisfy { statement in wrapperPrefixPatterns.contains { matches($0, statement) } }
+    /// Splits a script at each ` && ` outside quotes, braces, and
+    /// parentheses. Returns nil when quotes or brackets do not balance, or
+    /// when the script has a newline or a comment outside quotes: those end
+    /// a statement where this split would not. Works on Unicode scalars, as
+    /// the shell sees bytes: a combining mark must not hide a quote.
+    static func topLevelStatements(_ script: String) -> [String]? {
+        let chars = Array(script.unicodeScalars)
+        var statements: [String] = []
+        var current = String.UnicodeScalarView()
+        var depth = 0
+        var i = 0
+        while i < chars.count {
+            let c = chars[i]
+            switch c {
+            case "'":
+                guard let close = chars[(i + 1)...].firstIndex(of: "'") else { return nil }
+                current.append(contentsOf: chars[i...close])
+                i = close + 1
+                continue
+            case "\"":
+                var j = i + 1
+                while j < chars.count, chars[j] != "\"" {
+                    if chars[j] == "\\" { j += 1 }
+                    j += 1
+                }
+                guard j < chars.count else { return nil }
+                current.append(contentsOf: chars[i...j])
+                i = j + 1
+                continue
+            case "\\":
+                guard i + 1 < chars.count, chars[i + 1] != "\n", chars[i + 1] != "\r" else { return nil }
+                current.append(contentsOf: chars[i...(i + 1)])
+                i += 2
+                continue
+            case "\n", "\r":
+                return nil
+            case "#" where current.isEmpty || current.last == " " || current.last == "\t":
+                return nil
+            case "{", "(":
+                depth += 1
+            case "}", ")":
+                depth -= 1
+                if depth < 0 { return nil }
+            case "&" where depth == 0 && current.last == " " && i + 2 < chars.count
+                    && chars[i + 1] == "&" && chars[i + 2] == " ":
+                current.removeLast()
+                statements.append(String(current))
+                current = String.UnicodeScalarView()
+                i += 3
+                continue
+            default:
+                break
+            }
+            current.append(c)
+            i += 1
+        }
+        guard depth == 0 else { return nil }
+        statements.append(String(current))
+        return statements
     }
 
     /// Parses one POSIX shell word from the start of `chars`. Returns the
     /// word with quoting removed and the index where it ends, or nil if a
     /// quote does not close.
-    private static func shellWord(_ chars: [Character]) -> (String, Int)? {
-        var out = ""
+    private static func shellWord(_ chars: [Unicode.Scalar]) -> (String, Int)? {
+        var out = String.UnicodeScalarView()
         var i = 0
         while i < chars.count {
             switch chars[i] {
             case "'":
                 guard let close = chars[(i + 1)...].firstIndex(of: "'") else { return nil }
-                out += String(chars[(i + 1)..<close])
+                out.append(contentsOf: chars[(i + 1)..<close])
                 i = close + 1
             case "\"":
                 var j = i + 1
                 while j < chars.count, chars[j] != "\"" {
-                    if chars[j] == "\\", j + 1 < chars.count, "\"\\$`".contains(chars[j + 1]) { j += 1 }
+                    if chars[j] == "\\", j + 1 < chars.count, "\"\\$`".unicodeScalars.contains(chars[j + 1]) { j += 1 }
                     out.append(chars[j])
                     j += 1
                 }
@@ -109,14 +202,14 @@ enum ShellCommand {
                 guard i + 1 < chars.count else { return nil }
                 out.append(chars[i + 1])
                 i += 2
-            case " ", "\t", "\n", ";", "&", "|", "<", ">":
-                return (out, i)
+            case " ", "\t", "\n", "\r", ";", "&", "|", "<", ">", "(", ")":
+                return (String(out), i)
             default:
                 out.append(chars[i])
                 i += 1
             }
         }
-        return (out, i)
+        return (String(out), i)
     }
 
     private static func matches(_ re: NSRegularExpression, _ s: String) -> Bool {

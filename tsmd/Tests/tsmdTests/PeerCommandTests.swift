@@ -6,7 +6,8 @@ final class PeerCommandTests: XCTestCase {
     private let homebrewPath = ["PATH": "/opt/homebrew/bin:/usr/bin:/bin"]
 
     private func describe(_ r: FakeProcessReader, executables: Set<String> = []) -> PeerInfo {
-        PeerCommand.describe(peerPID: tsmPID, reader: r, isExecutable: { executables.contains($0) })
+        PeerCommand.describe(peerPID: tsmPID, reader: r, isExecutable: { executables.contains($0) },
+                             home: "/Users/x")
     }
 
     func testRunShowsTargetAsTyped() {
