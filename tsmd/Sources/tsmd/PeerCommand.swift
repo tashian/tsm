@@ -23,7 +23,8 @@ enum PeerCommand {
     static func describe(
         peerPID: pid_t,
         reader: ProcessReader = KernelProcessReader(),
-        isExecutable: (String) -> Bool = isExecutableFile
+        isExecutable: (String) -> Bool = isExecutableFile,
+        home: String = ShellCommand.userHome
     ) -> PeerInfo {
         guard let peer = reader.args(of: peerPID), !peer.argv.isEmpty else { return .unknown }
         // Identity comes from the executable path; argv[0] is the peer's to set.
@@ -38,7 +39,7 @@ enum PeerCommand {
             return PeerInfo(command: CommandText.join(target), secrets: run.secrets.filter(isValidName))
         }
         let secrets = TsmArgv.getSecret(args).map { [$0] }?.filter(isValidName) ?? []
-        let command = ancestorCommand(above: peerPID, reader: reader) ?? CommandText.join(["tsm"] + args)
+        let command = ancestorCommand(above: peerPID, reader: reader, home: home) ?? CommandText.join(["tsm"] + args)
         return PeerInfo(command: command, secrets: secrets)
     }
 
@@ -47,7 +48,7 @@ enum PeerCommand {
     /// - a shell started with -c: its command, harness wrapper removed;
     /// - an interactive shell: nil (the caller shows tsm's own argv);
     /// - anything else (python3 -c, bash x.sh, …): that process's argv.
-    private static func ancestorCommand(above pid: pid_t, reader: ProcessReader) -> String? {
+    private static func ancestorCommand(above pid: pid_t, reader: ProcessReader, home: String) -> String? {
         var current = pid
         var last: (argv: [String], exe: String?)?
         for _ in 0..<maxAncestors {
@@ -61,7 +62,7 @@ enum PeerCommand {
                 continue
             }
             if ShellCommand.shells.contains(name) {
-                if let command = ShellCommand.command(fromShellArgv: args.argv) {
+                if let command = ShellCommand.command(fromShellArgv: args.argv, home: home) {
                     return CommandText.clean(command)
                 }
                 if ShellCommand.isInteractive(args.argv) { return nil }
