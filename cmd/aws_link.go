@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"os"
 	"os/exec"
 	"strings"
@@ -34,10 +33,7 @@ command.`,
 }
 
 func runAWSLink(store awsra.Store, name string, stdin io.Reader, stdout io.Writer) error {
-	e, err := store.LoadPending(name)
-	if errors.Is(err, fs.ErrNotExist) {
-		return fmt.Errorf("nothing to link. Run '%s' first", awsCommand("enroll", name))
-	}
+	e, err := loadPendingAWS(store, name)
 	if err != nil {
 		return err
 	}

@@ -70,7 +70,7 @@ To set up or renew `tsm aws` when the user asks:
 
 1. Ask which AWS profile can manage IAM and CloudFormation (not `tsm`; `aws configure list-profiles` shows them). For a new setup, also ask for the region and the policy, and recommend the narrowest policy that does the job.
 2. `tsm aws enroll --region <region> --policy <policy> --admin-profile <profile> --json`. To renew, leave out `--region` and `--policy`. This changes nothing in AWS.
-3. Show the user `account`, `acting_as`, `policy_arn`, `region`, and the `template` path. Wait for a clear yes. A request to set it up is not approval of the account and policy.
+3. Show the user `account`, `acting_as`, `policy_arn`, and `region`, and offer to show the template (`tsm aws template`, no secrets). Wait for a clear yes. A request to set it up is not approval of the account and policy.
 4. Run the `deploy_command` from the output unchanged. If it fails, fix the cause and run it again; do not enroll again. Then check with `aws sts get-caller-identity --profile <profile from the output>`, which prompts Touch ID.
 
 **Writes its own env file** on startup (a test harness dumping `.env.test`): say so before launching, and delete that file when the process exits.

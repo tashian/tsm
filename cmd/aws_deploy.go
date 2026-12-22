@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"os/exec"
+	"os/signal"
 	"regexp"
 	"slices"
 	"strings"
@@ -90,6 +91,10 @@ func execAWS(args ...string) ([]byte, error) {
 	cmd := exec.Command("aws", args...)
 	cmd.Env = append(os.Environ(), "AWS_PAGER=", "AWS_CLI_AUTO_PROMPT=off")
 	cmd.Stdin = os.Stdin // the profile can ask for an MFA code
+	// Ctrl-C stops aws. tsm must live on to delete the temporary template.
+	interrupt := make(chan os.Signal, 1)
+	signal.Notify(interrupt, os.Interrupt)
+	defer signal.Stop(interrupt)
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, os.Stderr
 	if err := cmd.Run(); err != nil {
@@ -156,10 +161,7 @@ func currentAWS(store awsra.Store, name string) (*awsra.Enrollment, error) {
 }
 
 func runAWSDeploy(store awsra.Store, opts awsDeployOptions) error {
-	e, err := store.LoadPending(opts.Name)
-	if errors.Is(err, fs.ErrNotExist) {
-		return fmt.Errorf("nothing to deploy. Run '%s' first", awsCommand("enroll", opts.Name))
-	}
+	e, err := loadPendingAWS(store, opts.Name)
 	if err != nil {
 		return err
 	}
@@ -186,9 +188,14 @@ func runAWSDeploy(store awsra.Store, opts awsDeployOptions) error {
 		return fmt.Errorf("the approved account is %s, but profile '%s' is for %s. AWS is unchanged", opts.Account, opts.AdminProfile, id.Account)
 	}
 
-	templatePath := store.TemplatePath(e.Name)
+	templatePath, removeTemplate, err := writeTempTemplate(e)
+	if err != nil {
+		return err
+	}
+	defer removeTemplate()
 	deploy := awsDeployArgs(e, opts.AdminProfile, templatePath)
-	fmt.Fprint(opts.Progress, awsPlan(e, current != nil, id, templatePath))
+	fmt.Fprint(opts.Progress, awsPlan(e, current != nil, id))
+	fmt.Fprintf(opts.Progress, "  Template: %s (temporary)\n", templatePath)
 	fmt.Fprintf(opts.Progress, "  Command:  aws %s\n\n", shellJoin(deploy))
 
 	if opts.Account == "" {
@@ -280,7 +287,7 @@ func approvedDeployCommand(name, profile, account string) string {
 	return awsCommand("deploy", name) + " --admin-profile " + shellQuote(profile) + " --account " + account + " --write-config"
 }
 
-func awsPlan(e *awsra.Enrollment, renewal bool, id *awsIdentity, templatePath string) string {
+func awsPlan(e *awsra.Enrollment, renewal bool, id *awsIdentity) string {
 	var b strings.Builder
 	if renewal {
 		fmt.Fprintf(&b, "Update stack %s: replace the certificate in its trust anchor,\nand apply the settings below.\n\n", e.CommonName)
@@ -290,8 +297,8 @@ func awsPlan(e *awsra.Enrollment, renewal bool, id *awsIdentity, templatePath st
 	if id != nil {
 		fmt.Fprintf(&b, "  Account:  %s\n  Acting as %s\n", id.Account, id.Arn)
 	}
-	fmt.Fprintf(&b, "  Region:   %s\n  Policy:   %s\n  Sessions: %s\n  Template: %s\n",
-		e.Region, e.PolicyARN, sessionLength(e), templatePath)
+	fmt.Fprintf(&b, "  Region:   %s\n  Policy:   %s\n  Sessions: %s\n",
+		e.Region, e.PolicyARN, sessionLength(e))
 	return b.String()
 }
 

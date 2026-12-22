@@ -11,7 +11,6 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -73,14 +72,15 @@ func enrollAWS(t *testing.T, m *mockCaller, s awsra.Store, opts awsEnrollOptions
 // deployAndLink imitates the stack: its outputs come from the template.
 func deployAndLink(t *testing.T, s awsra.Store) string {
 	t.Helper()
-	data, err := os.ReadFile(s.TemplatePath("default"))
+	var data bytes.Buffer
+	err := runAWSTemplate(s, "default", &data)
 	if err != nil {
 		t.Fatal(err)
 	}
 	var tpl struct {
 		Outputs map[string]struct{ Value any }
 	}
-	if err := json.Unmarshal(data, &tpl); err != nil {
+	if err := json.Unmarshal(data.Bytes(), &tpl); err != nil {
 		t.Fatal(err)
 	}
 	outputs, _ := json.Marshal([]map[string]any{

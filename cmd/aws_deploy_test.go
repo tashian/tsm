@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"io/fs"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -20,6 +22,7 @@ type fakeAWS struct {
 	failDeploy bool
 	template   []byte
 	calls      []string
+	path       string // of the template file
 }
 
 func newFakeAWS(t *testing.T) *fakeAWS {
@@ -39,10 +42,14 @@ func (f *fakeAWS) run(args ...string) ([]byte, error) {
 	case "configure set":
 		return nil, nil
 	case "cloudformation deploy":
+		f.path = args[len(args)-1]
+		if _, err := os.Stat(f.path); err != nil {
+			f.t.Error(err)
+		}
 		if f.failDeploy {
 			return nil, errors.New("deploy failed")
 		}
-		data, err := os.ReadFile(args[len(args)-1])
+		data, err := os.ReadFile(f.path)
 		f.template = data
 		return nil, err
 	case "cloudformation describe-stacks":
@@ -137,9 +144,15 @@ func TestAWSDeploy_FailureKeepsPendingForRetry(t *testing.T) {
 	if err := runAWSDeploy(s, opts); err == nil || !strings.Contains(err.Error(), "'tsm aws deploy'") {
 		t.Fatalf("err = %v", err)
 	}
+	if _, err := os.Stat(filepath.Dir(f.path)); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("temporary directory remains after a failure: %v", err)
+	}
 	f.failDeploy = false
 	if err := runAWSDeploy(s, opts); err != nil {
 		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Dir(f.path)); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("temporary directory remains: %v", err)
 	}
 	if e, _ := s.Load("default"); e.KeyBlob != before.KeyBlob || e.Certificate != before.Certificate {
 		t.Error("retry must use the same key and certificate")

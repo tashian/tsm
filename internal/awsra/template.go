@@ -1,11 +1,17 @@
 package awsra
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"errors"
+)
 
 // Template is a CloudFormation template that lets this Mac's certificate, and
 // no other, assume one role. A renewal deploys to the same stack and changes
 // only the trust anchor's certificate.
-func Template(e *Enrollment, caPEM string) ([]byte, error) {
+func Template(e *Enrollment) ([]byte, error) {
+	if e.CACertificate == "" {
+		return nil, errors.New("this enrollment has no CA certificate to deploy")
+	}
 	fingerprint, err := e.Fingerprint()
 	if err != nil {
 		return nil, err
@@ -23,7 +29,7 @@ func Template(e *Enrollment, caPEM string) ([]byte, error) {
 					"Enabled": true,
 					"Source": m{
 						"SourceType": "CERTIFICATE_BUNDLE",
-						"SourceData": m{"X509CertificateData": caPEM},
+						"SourceData": m{"X509CertificateData": e.CACertificate},
 					},
 				},
 			},

@@ -33,7 +33,7 @@ func enrolled(t *testing.T) (*Enrollment, string) {
 	}
 	return &Enrollment{Name: "default", CommonName: "tsm-default-abcd", Region: "us-west-2",
 		PolicyARN: PolicyARN("ReadOnlyAccess"), DurationSeconds: 43200, Days: 730,
-		KeyBlob: "QUJD", Certificate: leaf}, ca
+		KeyBlob: "QUJD", Certificate: leaf, CACertificate: ca}, ca
 }
 
 func outputs(t *testing.T, e *Enrollment, change map[string]string) []byte {
@@ -108,8 +108,8 @@ func TestValidate(t *testing.T) {
 }
 
 func TestTemplate_TrustsOnlyThisCertificate(t *testing.T) {
-	e, ca := enrolled(t)
-	data, err := Template(e, ca)
+	e, _ := enrolled(t)
+	data, err := Template(e)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -165,7 +165,7 @@ func TestStore_PendingDoesNotReplaceTheOneInUse(t *testing.T) {
 		t.Fatal(err)
 	}
 	renewed, _ := enrolled(t)
-	if err := s.SavePending(renewed, []byte("{}")); err != nil {
+	if err := s.SavePending(renewed); err != nil {
 		t.Fatal(err)
 	}
 	list, err := s.List()

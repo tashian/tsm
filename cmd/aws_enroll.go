@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"strings"
 	"time"
 
 	"tsm/internal/awsra"
@@ -30,7 +31,7 @@ func newAWSEnrollCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "enroll",
 		Short: "Create or renew this Mac's AWS key and certificate",
-		Long: `Creates a key in the Secure Enclave and a certificate for it, and writes a
+		Long: `Creates a key in the Secure Enclave and a certificate for it, and a
 CloudFormation template. In a terminal, it then shows the plan and asks before
 it deploys the template with the aws CLI.
 
@@ -102,12 +103,8 @@ func runAWSEnroll(c client.Caller, store awsra.Store, opts awsEnrollOptions) err
 	if err != nil {
 		return err
 	}
-	e.KeyBlob, e.Certificate = key.KeyBlob, leaf
-	template, err := awsra.Template(e, ca)
-	if err != nil {
-		return err
-	}
-	if err := store.SavePending(e, template); err != nil {
+	e.KeyBlob, e.Certificate, e.CACertificate = key.KeyBlob, leaf, ca
+	if err := store.SavePending(e); err != nil {
 		return err
 	}
 	if d.Interactive {
@@ -116,7 +113,7 @@ func runAWSEnroll(c client.Caller, store awsra.Store, opts awsEnrollOptions) err
 			return err
 		}
 	}
-	return printAWSEnroll(d.Stdout, e, store.TemplatePath(e.Name), renewal, d.AdminProfile, id)
+	return printAWSEnroll(d.Stdout, e, renewal, d.AdminProfile, id)
 }
 
 // newAWSEnrollment starts from the current enrollment, if there is one, so a
@@ -169,21 +166,24 @@ func newAWSEnrollment(store awsra.Store, opts awsEnrollOptions) (e *awsra.Enroll
 
 // printAWSEnroll shows the plan and the commands that carry it out. id is nil
 // if the caller gave no admin profile.
-func printAWSEnroll(w io.Writer, e *awsra.Enrollment, templatePath string, renewal bool, adminProfile string, id *awsIdentity) error {
+func printAWSEnroll(w io.Writer, e *awsra.Enrollment, renewal bool, adminProfile string, id *awsIdentity) error {
 	profile, account := "ADMIN", "ACCOUNT"
 	if id != nil {
 		profile, account = adminProfile, id.Account
 	}
 	deploy := approvedDeployCommand(e.Name, profile, account)
+	template := awsCommand("template", e.Name)
+	file := e.CommonName + ".json"
 	manual := []string{
-		"aws " + shellJoin(awsDeployArgs(e, profile, templatePath)),
+		template + " > " + file,
+		"aws " + shellJoin(awsDeployArgs(e, profile, file)),
 		fmt.Sprintf("aws cloudformation describe-stacks --profile %s --region %s --stack-name %s --query 'Stacks[0].Outputs' --output json | %s",
 			shellQuote(profile), e.Region, e.CommonName, awsCommand("link", e.Name)),
 	}
 	if jsonOutput() {
 		out := map[string]any{
 			"name": e.Name, "renewal": renewal, "stack_name": e.CommonName, "region": e.Region,
-			"policy_arn": e.PolicyARN, "duration_seconds": e.DurationSeconds, "template": templatePath,
+			"policy_arn": e.PolicyARN, "duration_seconds": e.DurationSeconds, "template_command": template,
 			"deploy_command": deploy, "manual_commands": manual,
 		}
 		if id != nil {
@@ -191,11 +191,12 @@ func printAWSEnroll(w io.Writer, e *awsra.Enrollment, templatePath string, renew
 		}
 		return printJSONTo(w, out)
 	}
-	fmt.Fprintf(w, "Nothing in AWS has changed yet.\n\n%s\n", awsPlan(e, renewal, id, templatePath))
+	fmt.Fprintf(w, "Nothing in AWS has changed yet.\n\n%s\n", awsPlan(e, renewal, id))
+	fmt.Fprintf(w, "To read the template, run '%s'.\n\n", template)
 	fmt.Fprintf(w, "After the user approves the account and policy, deploy and finish with:\n\n  %s\n\n", deploy)
 	if id == nil {
 		fmt.Fprintf(w, "ADMIN is an AWS CLI profile that can manage CloudFormation, IAM, and Roles\nAnywhere, not '%s'. ACCOUNT is its AWS account id.\n\n", awsProfile(e.Name))
 	}
-	fmt.Fprintf(w, "Or run the aws commands yourself:\n\n  %s\n  %s\n", manual[0], manual[1])
+	fmt.Fprintf(w, "Or run the aws commands yourself:\n\n  %s\n", strings.Join(manual, "\n  "))
 	return nil
 }

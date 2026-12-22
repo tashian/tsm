@@ -248,10 +248,13 @@ tsm aws enroll --region us-west-2 --policy ReadOnlyAccess
 `--policy` sets what a session can do.
 Select the narrowest policy that you can use.
 
-This command creates the key and writes a CloudFormation template.
+This command creates the key and a CloudFormation template.
 If you have more than one AWS profile, it asks which one to deploy with. Then it shows the account, the policy, and the exact `aws` command.
 It changes your AWS account only if you answer Yes.
 If you answer No, it prints the commands so that you can run them yourself.
+
+To read the template first, answer No and run `tsm aws template`.
+The template is on disk only during the deployment, in a temporary directory.
 
 If the deployment fails, correct the problem and run `tsm aws deploy`.
 

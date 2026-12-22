@@ -27,6 +27,7 @@ type Enrollment struct {
 	Days            int    `json:"days"`
 	KeyBlob         string `json:"key_blob"`
 	Certificate     string `json:"certificate"`
+	CACertificate   string `json:"ca_certificate,omitempty"` // only until deployed
 	TrustAnchorARN  string `json:"trust_anchor_arn,omitempty"`
 	ProfileARN      string `json:"profile_arn,omitempty"`
 	RoleARN         string `json:"role_arn,omitempty"`
@@ -153,9 +154,6 @@ type Store struct{ Dir string }
 
 func (s Store) path(name, suffix string) string { return filepath.Join(s.Dir, name+suffix) }
 
-// TemplatePath is where enroll writes the CloudFormation template.
-func (s Store) TemplatePath(name string) string { return s.path(name, ".template.json") }
-
 // LockPath is the file that serializes session requests.
 func (s Store) LockPath(name string) string { return s.path(name, ".lock") }
 
@@ -180,12 +178,9 @@ func (s Store) read(name, suffix string) (*Enrollment, error) {
 	return &e, nil
 }
 
-// SavePending stores a new enrollment next to the one in use, with its
-// template. The one in use continues to work until Promote.
-func (s Store) SavePending(e *Enrollment, template []byte) error {
-	if err := s.write(s.TemplatePath(e.Name), template); err != nil {
-		return err
-	}
+// SavePending stores a new enrollment next to the one in use, which continues
+// to work until Promote.
+func (s Store) SavePending(e *Enrollment) error {
 	data, err := json.MarshalIndent(e, "", "  ")
 	if err != nil {
 		return err
@@ -195,6 +190,7 @@ func (s Store) SavePending(e *Enrollment, template []byte) error {
 
 // Promote replaces the enrollment in use with a linked one.
 func (s Store) Promote(e *Enrollment) error {
+	e.CACertificate = ""
 	data, err := json.MarshalIndent(e, "", "  ")
 	if err != nil {
 		return err
@@ -202,12 +198,12 @@ func (s Store) Promote(e *Enrollment) error {
 	if err := s.write(s.path(e.Name, ".json"), data); err != nil {
 		return err
 	}
-	return s.removeAll(e.Name, ".pending.json", ".template.json")
+	return s.removeAll(e.Name, ".pending.json")
 }
 
 // Remove deletes everything this Mac has for an enrollment.
 func (s Store) Remove(name string) error {
-	return s.removeAll(name, ".json", ".pending.json", ".template.json", ".lock")
+	return s.removeAll(name, ".json", ".pending.json", ".lock")
 }
 
 func (s Store) removeAll(name string, suffixes ...string) error {
@@ -229,7 +225,7 @@ func (s Store) List() ([]*Enrollment, error) {
 	var out []*Enrollment
 	for _, f := range files {
 		name := strings.TrimSuffix(filepath.Base(f), ".json")
-		if ValidateName(name) != nil { // a pending or template file
+		if ValidateName(name) != nil { // a pending file
 			continue
 		}
 		e, err := s.Load(name)
