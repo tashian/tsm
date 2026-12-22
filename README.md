@@ -249,7 +249,7 @@ tsm aws enroll --region us-west-2 --policy ReadOnlyAccess
 Select the narrowest policy that you can use.
 
 This command creates the key and writes a CloudFormation template.
-It asks which AWS profile to deploy with, and shows the account, the policy, and the exact `aws` command.
+If you have more than one AWS profile, it asks which one to deploy with. Then it shows the account, the policy, and the exact `aws` command.
 It changes your AWS account only if you answer Yes.
 If you answer No, it prints the commands so that you can run them yourself.
 

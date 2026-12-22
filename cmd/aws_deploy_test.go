@@ -205,6 +205,44 @@ func TestAWSEnroll_InteractiveDeploysOnlyAfterYes(t *testing.T) {
 	}
 }
 
+func TestAWSDeploy_AsksForProfileOnlyIfThereIsAChoice(t *testing.T) {
+	for profiles, want := range map[string]string{
+		"default\n":                  "", // no question
+		"default\ntsm\ntsm-prod\n":   "", // tsm's own profiles cannot deploy
+		"default\nadmin\ntsm-prod\n": "default admin",
+	} {
+		s, f := pendingAWS(t), newFakeAWS(t)
+		// A second, linked enrollment, whose profile is tsm-prod.
+		prod, err := s.LoadPending("default")
+		if err != nil {
+			t.Fatal(err)
+		}
+		prod.Name = "prod"
+		if err := s.Promote(prod); err != nil {
+			t.Fatal(err)
+		}
+		f.profiles = profiles
+		var out bytes.Buffer
+		opts := f.options(&out)
+		opts.Interactive, opts.AdminProfile = true, ""
+		asked := ""
+		opts.PickProfile = func(p []string) (string, error) { asked = strings.Join(p, " "); return p[0], nil }
+		opts.Confirm = func(string, string, bool) (bool, error) { return false, nil }
+		if err := runAWSDeploy(s, opts); !errors.Is(err, errDeployDeclined) {
+			t.Fatal(err)
+		}
+		if asked != want {
+			t.Errorf("profiles %q: asked about %q, want %q", profiles, asked, want)
+		}
+		if f.count("sts get-caller-identity --profile default") != 1 {
+			t.Errorf("did not use the default profile: %v", f.calls)
+		}
+		if want == "" && !strings.Contains(out.String(), "Using AWS profile 'default'") {
+			t.Errorf("did not say which profile it uses:\n%s", out.String())
+		}
+	}
+}
+
 func TestAWSEnroll_AgentPlanNamesAccountAndCommand(t *testing.T) {
 	jsonFlag = true
 	t.Cleanup(func() { jsonFlag = false })

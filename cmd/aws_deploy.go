@@ -111,7 +111,8 @@ func confirmForm(title, description string, preset bool) (bool, error) {
 func pickProfileForm(profiles []string) (string, error) {
 	var profile string
 	err := huh.NewForm(huh.NewGroup(huh.NewSelect[string]().
-		Title("Which AWS profile can manage CloudFormation, IAM, and Roles Anywhere?").
+		Title("Setup requires an AWS admin profile.").
+		Description("Which profile can manage CloudFormation, IAM, and Roles Anywhere?").
 		Options(huh.NewOptions(profiles...)...).Value(&profile))).Run()
 	return profile, err
 }
@@ -173,7 +174,7 @@ func runAWSDeploy(store awsra.Store, opts awsDeployOptions) error {
 		if !opts.Interactive {
 			return errors.New("--admin-profile is necessary without a terminal")
 		}
-		if opts.AdminProfile, err = chooseAdminProfile(opts); err != nil {
+		if opts.AdminProfile, err = chooseAdminProfile(store, opts); err != nil {
 			return err
 		}
 	}
@@ -234,14 +235,29 @@ func runAWSDeploy(store awsra.Store, opts awsDeployOptions) error {
 	return printAWSReady(opts.Stdout, e, configured)
 }
 
-func chooseAdminProfile(opts awsDeployOptions) (string, error) {
+// chooseAdminProfile asks only if there is a choice. The plan shows the
+// account and identity before the user approves anything.
+func chooseAdminProfile(store awsra.Store, opts awsDeployOptions) (string, error) {
 	profiles, err := listAWSProfiles(opts.AWS)
 	if err != nil {
 		return "", err
 	}
-	profiles = slices.DeleteFunc(profiles, func(p string) bool { return p == awsProfile(opts.Name) })
+	// tsm's own profiles cannot deploy: that is what they need this login for.
+	own := []string{awsProfile(opts.Name)}
+	enrollments, err := store.List()
+	if err != nil {
+		return "", err
+	}
+	for _, e := range enrollments {
+		own = append(own, awsProfile(e.Name))
+	}
+	profiles = slices.DeleteFunc(profiles, func(p string) bool { return slices.Contains(own, p) })
 	if len(profiles) == 0 {
 		return "", errors.New("the aws CLI has no profile to deploy with. Sign in to AWS first, for example with 'aws login'")
+	}
+	if len(profiles) == 1 {
+		fmt.Fprintf(opts.Progress, "Using AWS profile '%s' to deploy. To use a different one, give --admin-profile.\n\n", profiles[0])
+		return profiles[0], nil
 	}
 	return opts.PickProfile(profiles)
 }
