@@ -3,16 +3,16 @@ module tsm
 go 1.27.5
 
 require (
+	charm.land/bubbles/v2 v2.2.2
 	charm.land/huh/v2 v2.0.3
+	charm.land/lipgloss/v2 v2.1.1
 	github.com/spf13/cobra v1.10.2
 	golang.org/x/sys v0.51.0
 	golang.org/x/term v0.49.0
 )
 
 require (
-	charm.land/bubbles/v2 v2.2.2 // indirect
 	charm.land/bubbletea/v2 v2.4.1 // indirect
-	charm.land/lipgloss/v2 v2.1.1 // indirect
 	github.com/atotto/clipboard v0.1.4 // indirect
 	github.com/bits-and-blooms/bitset v1.30.1 // indirect
 	github.com/catppuccin/go v0.3.0 // indirect

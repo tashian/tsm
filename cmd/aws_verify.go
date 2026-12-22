@@ -22,13 +22,16 @@ const awsPropagation = 10 * time.Second
 func verifyAWS(e *awsra.Enrollment, opts awsDeployOptions) error {
 	args := []string{"sts", "get-caller-identity", "--profile", awsProfile(e.Name)}
 	command := "aws " + strings.Join(args, " ")
-	fmt.Fprintln(opts.Progress, "\nTesting the new profile. A Touch ID prompt appears in about 10 seconds.")
-	opts.Sleep(awsPropagation)
-	fmt.Fprintf(opts.Progress, "\n$ %s\n", command)
-
-	out, err := opts.AWS(append(args, "--output", "json")...)
+	err := opts.Wait("Waiting for AWS to activate the role. Touch ID is next.", awsPropagation)
+	var out []byte
 	if err == nil {
-		fmt.Fprint(opts.Progress, string(out))
+		err = opts.Run("Testing the new profile. Approve the Touch ID prompt.", func() (err error) {
+			out, err = opts.AWS(append(args, "--output", "json")...)
+			return err
+		})
+	}
+	if err == nil {
+		fmt.Fprintf(opts.Progress, "\n$ %s\n%s", command, out)
 		var id awsIdentity
 		role := e.RoleARN[strings.LastIndex(e.RoleARN, "/")+1:]
 		if json.Unmarshal(out, &id) != nil || id.Account != strings.Split(e.RoleARN, ":")[4] ||

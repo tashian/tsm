@@ -34,7 +34,8 @@ type awsDeployOptions struct {
 	AWS          awsCLI
 	Confirm      func(title, description string, preset bool) (bool, error)
 	PickProfile  func(profiles []string) (string, error)
-	Sleep        func(time.Duration)
+	Run          func(title string, action func() error) error // shows progress
+	Wait         func(title string, d time.Duration) error
 	LoginDir     func() string
 	Stdout       io.Writer // the result
 	Progress     io.Writer // the plan and progress: stderr in JSON mode
@@ -81,7 +82,6 @@ func defaultAWSDeployOptions(name string) awsDeployOptions {
 		AWS:         execAWS,
 		Confirm:     confirmForm,
 		PickProfile: pickProfileForm,
-		Sleep:       time.Sleep,
 		LoginDir:    awsLoginDir,
 		Stdout:      os.Stdout,
 		Progress:    os.Stdout,
@@ -89,7 +89,24 @@ func defaultAWSDeployOptions(name string) awsDeployOptions {
 	if jsonOutput() {
 		opts.Progress = os.Stderr
 	}
+	if opts.Interactive && os.Getenv("TERM") != "dumb" {
+		opts.Run, opts.Wait = terminalStatus.Run, terminalStatus.Wait
+	} else {
+		opts.Run, opts.Wait = plainStatus(opts.Progress, time.Sleep)
+	}
 	return opts
+}
+
+// plainStatus shows progress as lines of text, for agents and log files.
+func plainStatus(w io.Writer, sleep func(time.Duration)) (func(string, func() error) error, func(string, time.Duration) error) {
+	return func(title string, action func() error) error {
+			fmt.Fprintln(w, title)
+			return action()
+		}, func(title string, d time.Duration) error {
+			fmt.Fprintf(w, "%s (%s)\n", title, seconds(d))
+			sleep(d)
+			return nil
+		}
 }
 
 func execAWS(args ...string) ([]byte, error) {
@@ -101,7 +118,7 @@ func execAWS(args ...string) ([]byte, error) {
 	signal.Notify(interrupt, os.Interrupt)
 	defer signal.Stop(interrupt)
 	var out bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &out, os.Stderr
+	cmd.Stdout, cmd.Stderr = &out, terminalStatus.stderr()
 	if err := cmd.Run(); err != nil {
 		if errors.Is(err, exec.ErrNotFound) {
 			return nil, errors.New("the aws CLI is not installed or not in PATH")
@@ -217,8 +234,10 @@ func runAWSDeploy(store awsra.Store, opts awsDeployOptions) error {
 		}
 	}
 
-	fmt.Fprintln(opts.Progress, "Deploying. This usually takes one or two minutes.")
-	out, err := opts.AWS(deploy...)
+	err = opts.Run("Deploying to AWS. This usually takes 1 or 2 minutes.", func() error {
+		_, err := opts.AWS(deploy...)
+		return err
+	})
 	if err != nil {
 		hint := fmt.Sprintf("To try again, run '%s'.", awsCommand("deploy", e.Name))
 		if current == nil {
@@ -227,9 +246,12 @@ func runAWSDeploy(store awsra.Store, opts awsDeployOptions) error {
 		}
 		return fmt.Errorf("%w\n%s", err, hint)
 	}
-	fmt.Fprint(opts.Progress, string(out))
-	outputs, err := opts.AWS("cloudformation", "describe-stacks", "--profile", opts.AdminProfile, "--region", e.Region,
-		"--stack-name", e.CommonName, "--query", "Stacks[0].Outputs", "--output", "json")
+	var outputs []byte
+	err = opts.Run("Reading the new role and profile", func() (err error) {
+		outputs, err = opts.AWS("cloudformation", "describe-stacks", "--profile", opts.AdminProfile, "--region", e.Region,
+			"--stack-name", e.CommonName, "--query", "Stacks[0].Outputs", "--output", "json")
+		return err
+	})
 	if err != nil {
 		return fmt.Errorf("%w\nThe stack is deployed. To finish, run '%s' again", err, awsCommand("deploy", e.Name))
 	}

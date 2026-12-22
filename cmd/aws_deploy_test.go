@@ -97,8 +97,9 @@ func (f *fakeAWS) count(prefix string) (n int) {
 }
 
 func (f *fakeAWS) options(out *bytes.Buffer) awsDeployOptions {
+	run, wait := plainStatus(out, func(time.Duration) {})
 	return awsDeployOptions{Name: "default", AdminProfile: "admin", AWS: f.run, Stdout: out, Progress: out,
-		Sleep: func(time.Duration) {}, LoginDir: func() string { return f.loginDir },
+		Run: run, Wait: wait, LoginDir: func() string { return f.loginDir },
 		Confirm:     func(string, string, bool) (bool, error) { f.t.Fatal("unexpected prompt"); return false, nil },
 		PickProfile: func([]string) (string, error) { f.t.Fatal("unexpected prompt"); return "", nil }}
 }
