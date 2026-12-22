@@ -301,7 +301,7 @@ func TestAWSDeploy_TestsProfileThenOffersLogout(t *testing.T) {
 		opts.Account, opts.WriteConfig, opts.Interactive = f.account, true, c.interactive
 		if c.interactive {
 			opts.Confirm = func(title, description string, _ bool) (bool, error) {
-				if strings.HasPrefix(title, "Make tsm your default") {
+				if strings.HasPrefix(title, "Update `aws` config") {
 					return false, nil
 				}
 				if !strings.Contains(description, "'aws logout --all'") {
@@ -338,7 +338,7 @@ func TestAWSDefault(t *testing.T) {
 		opts := f.options(&out)
 		opts.Account, opts.AdminProfile, opts.WriteConfig, opts.Interactive = f.account, "default", true, true
 		opts.Confirm = func(title, description string, _ bool) (bool, error) {
-			if !strings.Contains(title, "default") || !strings.Contains(description, "ReadOnlyAccess") || !strings.Contains(description, "'admin'") {
+			if title != "Update `aws` config to use tsm by default?" || description != "Your current default will be kept as an `admin` profile." {
 				t.Errorf("question %q %q", title, description)
 			}
 			if !strings.Contains(out.String(), "  login_session = x\n") {

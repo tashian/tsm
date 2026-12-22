@@ -109,16 +109,19 @@ func makeAWSDefault(e *awsra.Enrollment, opts awsDeployOptions, keepAs string) (
 
 	if opts.Interactive {
 		if current := awsra.DescribeDefault(config); current != "" {
-			fmt.Fprintf(opts.Progress, "Your default AWS profile now:\n\n  %s\n\n", strings.ReplaceAll(current, "\n", "\n  "))
+			fmt.Fprintf(opts.Progress, "Your current default AWS profile is:\n\n  %s\n\n", strings.ReplaceAll(current, "\n", "\n  "))
 		} else {
-			fmt.Fprint(opts.Progress, "You have no default AWS profile now.\n\n")
+			fmt.Fprint(opts.Progress, "You have no default AWS profile.\n\n")
 		}
-		policy := e.PolicyARN[strings.LastIndex(e.PolicyARN, "/")+1:]
-		description := "Plain 'aws' commands will sign in with Touch ID, and can do\nonly what the " + policy + " policy allows."
+		description := ""
 		if moved {
-			description += "\n\nYour current default is kept as '" + keepAs + "'. To use it:\naws --profile " + keepAs + " ..."
+			article := "a"
+			if strings.ContainsRune("aeiou", rune(keepAs[0])) {
+				article = "an"
+			}
+			description = fmt.Sprintf("Your current default will be kept as %s `%s` profile.", article, keepAs)
 		}
-		ok, err := opts.Confirm("Make tsm your default AWS profile?", description, true)
+		ok, err := opts.Confirm("Update `aws` config to use tsm by default?", description, true)
 		if err != nil || !ok {
 			return false, err
 		}
