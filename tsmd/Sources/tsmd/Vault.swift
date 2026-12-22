@@ -190,6 +190,13 @@ actor Vault {
         zeroState()
     }
 
+    /// Screen lock or impending sleep. Locks every session unless the user
+    /// turned `lock_on_away` off; the TTL applies either way.
+    func lockForAwayEvent() {
+        guard data?.config.lockOnAway ?? true else { return }
+        lockAll()
+    }
+
     private func zeroState() {
         data = nil
         if masterKey != nil {
@@ -319,10 +326,15 @@ actor Vault {
         return data!.config
     }
 
-    func setConfig(ttlSeconds: Int, sessionID: pid_t) async throws -> VaultConfig {
+    /// Changes only the settings that are non-nil.
+    func setConfig(ttlSeconds: Int? = nil, lockOnAway: Bool? = nil,
+                   sessionID: pid_t) async throws -> VaultConfig {
         try authorized(sessionID)
-        guard ttlSeconds >= 1 else { throw VaultError.invalidConfig("ttl_seconds must be >= 1") }
-        data!.config.ttlSeconds = ttlSeconds
+        if let ttl = ttlSeconds {
+            guard ttl >= 1 else { throw VaultError.invalidConfig("ttl_seconds must be >= 1") }
+            data!.config.ttlSeconds = ttl
+        }
+        if let lock = lockOnAway { data!.config.lockOnAway = lock }
         try persist()
         return data!.config
     }

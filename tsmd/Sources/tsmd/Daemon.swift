@@ -83,7 +83,7 @@ final class Daemon: @unchecked Sendable {
 
         let events = SystemEvents { [weak self] in
             guard let self = self else { return }
-            Task { await self.vault.lockAll() }
+            Task { await self.vault.lockForAwayEvent() }
         }
         events.start()
         systemEvents = events

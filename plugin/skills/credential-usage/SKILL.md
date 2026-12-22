@@ -103,7 +103,9 @@ The TTL is how long one Touch ID approval keeps the vault unlocked.
 
 - Read: `tsm config get ttl` prints a Go duration (`1h0m0s`). `tsm status --json` gives `ttl_remaining_seconds` for this session.
 - Change: the user runs `tsm config set ttl 6h`. The key is `ttl`, not `vault.ttl`. The value is a Go duration (`45m`, `1h30m`); days (`1d`) and values under one second are refused.
-- Effect: immediate, for every unlocked session. Each window counts from when that session unlocked, so a longer TTL extends the current session with no new prompt, and a TTL shorter than the time already passed locks it at once. Screen lock and sleep always lock the vault.
+- Effect: immediate, for every unlocked session. Each window counts from when that session unlocked, so a longer TTL extends the current session with no new prompt, and a TTL shorter than the time already passed locks it at once. Screen lock and sleep also lock the vault, unless `lock_on_away` is `false`.
+
+To keep the vault unlocked while the lid is closed or the screen is locked (for example, for a long agent run), the user runs `tsm config set lock_on_away false`. The default is `true`. The TTL still applies, so a long run can also need a longer TTL. This makes the vault less secure: suggest it when it fits, but do not run it yourself.
 
 ## What to tell the user
 

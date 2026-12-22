@@ -330,6 +330,42 @@ final class VaultTests: XCTestCase {
         XCTAssertTrue(statusA.locked)
     }
 
+    // MARK: - Lock on away (screen lock, system sleep)
+
+    func testAwayEventLocksByDefault() async throws {
+        try await vault.initialize(recoveryPassphrase: nil, sessionID: sidA)
+        await vault.lockForAwayEvent()
+        let locked = await vault.isLocked
+        XCTAssertTrue(locked)
+    }
+
+    func testAwayEventKeepsSessionsWhenLockOnAwayIsOff() async throws {
+        try await vault.initialize(recoveryPassphrase: nil, sessionID: sidA)
+        _ = try await vault.setConfig(lockOnAway: false, sessionID: sidA)
+        await vault.lockForAwayEvent()
+        let status = await vault.status(sessionID: sidA)
+        XCTAssertFalse(status.locked)
+    }
+
+    func testTTLStillExpiresWhenLockOnAwayIsOff() async throws {
+        try await vault.initialize(recoveryPassphrase: nil, sessionID: sidA)
+        _ = try await vault.setConfig(ttlSeconds: 1, lockOnAway: false, sessionID: sidA)
+        await vault._testForceUnlockTime(sessionID: sidA, to: Date(timeIntervalSinceNow: -10))
+        await vault.lockForAwayEvent()
+        await vault.checkTTL()
+        let locked = await vault.isLocked
+        XCTAssertTrue(locked)
+    }
+
+    func testLockOnAwayPersistsAcrossUnlock() async throws {
+        try await vault.initialize(recoveryPassphrase: nil, sessionID: sidA)
+        _ = try await vault.setConfig(lockOnAway: false, sessionID: sidA)
+        await vault.lockAll()
+        try await vault.unlock(sessionID: sidA)
+        let cfg = try await vault.getConfig(sessionID: sidA)
+        XCTAssertFalse(cfg.lockOnAway)
+    }
+
     func testSetConfigRejectsZeroTTL() async throws {
         try await vault.initialize(recoveryPassphrase: nil, sessionID: sidA)
         do {

@@ -92,6 +92,20 @@ tsm config get ttl
 Use a Go duration in whole seconds, at least `1s`.
 To lock the vault now, run `tsm lock`.
 
+### Keep the vault unlocked while you're away
+
+By default, the vault locks when the screen locks or the Mac goes to sleep.
+If you close the lid while an agent keeps the Mac awake, the agent loses access to the vault.
+To prevent this, turn off `lock_on_away`:
+
+```bash
+tsm config set lock_on_away false
+```
+
+The TTL still applies, so set one that's long enough for the agent's work.
+While this setting is off, an unlocked session can read secrets when you aren't at the Mac.
+Secrets with `[confirm]` still require Touch ID.
+
 ## Add secrets
 
 You can supply the value from a file, stdin, or the interactive editor, never a command-line flag.
@@ -247,6 +261,7 @@ Agent harnesses like Claude Code run each command in a fresh process session usi
 Separate terminal tabs, SSH logins, and `screen` sessions stay separate.
 
 The vault locks automatically when you lock your screen or your Mac goes to sleep, or when the TTL is reached.
+To change the screen lock and sleep behavior, see [Keep the vault unlocked while you're away](#keep-the-vault-unlocked-while-youre-away).
 
 ### What if an agent is compromised?
 

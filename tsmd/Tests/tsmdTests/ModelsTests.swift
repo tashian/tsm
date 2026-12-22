@@ -161,6 +161,12 @@ final class VaultConfigDecodingTests: XCTestCase {
         XCTAssertEqual(cfg.ttlSeconds, 1800)
     }
 
+    func testLockOnAwayDefaultsToTrueForOldVaults() throws {
+        let json = #"{"ttl_seconds": 1200}"#.data(using: .utf8)!
+        let cfg = try JSONDecoder().decode(VaultConfig.self, from: json)
+        XCTAssertTrue(cfg.lockOnAway)
+    }
+
     func testRejectsTypeMismatchOnTTLSeconds() {
         let json = #"{"ttl_seconds": "not-an-int"}"#.data(using: .utf8)!
         XCTAssertThrowsError(try JSONDecoder().decode(VaultConfig.self, from: json))
