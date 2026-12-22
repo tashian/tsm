@@ -43,6 +43,36 @@ func parseAWSConfig(text string) []configSection {
 	return sections
 }
 
+// DescribeDefault returns the settings of the default profile for display, one
+// on each line, or "" if there are none. It hides values that are secret.
+func DescribeDefault(config string) string {
+	sections := parseAWSConfig(config)
+	lines := strings.Split(config, "\n")
+	var out []string
+	for i, s := range sections {
+		if s.name != "default" {
+			continue
+		}
+		end := len(lines)
+		if i+1 < len(sections) {
+			end = sections[i+1].line
+		}
+		for _, line := range lines[s.line+1 : end] {
+			m := settingPattern.FindStringSubmatch(line)
+			if m == nil {
+				continue
+			}
+			value := m[2]
+			switch strings.ToLower(m[1]) {
+			case "aws_access_key_id", "aws_secret_access_key", "aws_session_token":
+				value = "(hidden)"
+			}
+			out = append(out, m[1]+" = "+value)
+		}
+	}
+	return strings.Join(out, "\n")
+}
+
 // MakeDefault changes the text of an AWS config file so that the default
 // profile uses process. A default profile that has credentials keeps all its
 // settings under the name keepAs. moved reports whether that was necessary.

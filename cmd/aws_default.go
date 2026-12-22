@@ -108,11 +108,17 @@ func makeAWSDefault(e *awsra.Enrollment, opts awsDeployOptions, keepAs string) (
 	}
 
 	if opts.Interactive {
-		description := "Commands without --profile get the permissions of " + e.PolicyARN[strings.LastIndex(e.PolicyARN, "/")+1:] + "."
-		if moved {
-			description += "\nYour current default profile becomes '" + keepAs + "'. Use it with --profile " + keepAs + "."
+		if current := awsra.DescribeDefault(config); current != "" {
+			fmt.Fprintf(opts.Progress, "Your default AWS profile now:\n\n  %s\n\n", strings.ReplaceAll(current, "\n", "\n  "))
+		} else {
+			fmt.Fprint(opts.Progress, "You have no default AWS profile now.\n\n")
 		}
-		ok, err := opts.Confirm("Use tsm as the default for all aws commands?", description, true)
+		policy := e.PolicyARN[strings.LastIndex(e.PolicyARN, "/")+1:]
+		description := "Plain 'aws' commands will sign in with Touch ID, and can do\nonly what the " + policy + " policy allows."
+		if moved {
+			description += "\n\nYour current default is kept as '" + keepAs + "'. To use it:\naws --profile " + keepAs + " ..."
+		}
+		ok, err := opts.Confirm("Make tsm your default AWS profile?", description, true)
 		if err != nil || !ok {
 			return false, err
 		}

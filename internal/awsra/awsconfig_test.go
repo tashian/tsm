@@ -32,6 +32,16 @@ func TestMakeDefault(t *testing.T) {
 	}
 }
 
+func TestDescribeDefault(t *testing.T) {
+	got := DescribeDefault("[profile a]\nregion = no\n[default]\n# note\nlogin_session = arn:x\naws_secret_access_key = SECRET\n\n[profile b]\nregion = no\n")
+	if want := "login_session = arn:x\naws_secret_access_key = (hidden)"; got != want {
+		t.Errorf("got %q", got)
+	}
+	if got := DescribeDefault("[profile a]\nregion = x\n"); got != "" {
+		t.Errorf("no default: got %q", got)
+	}
+}
+
 func TestMakeDefault_Refuses(t *testing.T) {
 	login := "[default]\nlogin_session = x\n"
 	for name, c := range map[string]struct{ config, creds, keepAs, want string }{
