@@ -13,14 +13,14 @@ jobs:
   release:
     runs-on: macos-15
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-go@v6
+      - uses: actions/setup-go@v7
         with:
           go-version: stable
           cache: true
 
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         with:
           # Node 24 ships npm 11.x, which has the Trusted Publishing OIDC
           # handshake. Node 22's bundled npm 10.x silently publishes
