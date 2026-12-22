@@ -118,6 +118,23 @@ func awsCredentials(m *mockCaller, s awsra.Store, now time.Time) (string, *awsTr
 
 var firstEnroll = awsEnrollOptions{Region: "us-west-2", Policy: "ReadOnlyAccess", Now: awsNow}
 
+func TestAWS_EnrollPolicy(t *testing.T) {
+	m, s := awsDaemon(t), awsra.Store{Dir: t.TempDir()}
+	for _, c := range []struct{ name, policy, want string }{
+		{"new", "", "PowerUserAccess"},
+		{"changed", "ReadOnlyAccess", "ReadOnlyAccess"},
+		{"renewed", "", "ReadOnlyAccess"},
+	} {
+		opts := awsEnrollOptions{Region: "us-west-2", Policy: c.policy, Now: awsNow}
+		enrollAWS(t, m, s, opts)
+		deployAndLink(t, s)
+		e, err := s.Load("default")
+		if err != nil || e.PolicyARN != "arn:aws:iam::aws:policy/"+c.want {
+			t.Errorf("%s: err = %v, enrollment = %+v", c.name, err, e)
+		}
+	}
+}
+
 func TestAWS_EnrollLinkAndUse(t *testing.T) {
 	m, s := awsDaemon(t), awsra.Store{Dir: t.TempDir()}
 
@@ -222,10 +239,10 @@ func TestAWS_StatusShowsCertificate(t *testing.T) {
 	}
 }
 
-func TestAWS_FirstEnrollNeedsRegionAndPolicy(t *testing.T) {
+func TestAWS_FirstEnrollNeedsRegion(t *testing.T) {
 	m, s := awsDaemon(t), awsra.Store{Dir: t.TempDir()}
 	err := runAWSEnroll(m, s, awsEnrollOptions{Name: "default", Now: awsNow})
-	if err == nil || !strings.Contains(err.Error(), "--policy") || len(m.calls) != 0 {
+	if err == nil || !strings.Contains(err.Error(), "--region") || len(m.calls) != 0 {
 		t.Errorf("err = %v, calls = %v", err, m.calls)
 	}
 }

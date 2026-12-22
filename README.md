@@ -274,11 +274,13 @@ Make sure that you can sign in with it again later.
 You need it to renew the certificate, and `tsm` cannot replace it.
 
 ```bash
-tsm aws enroll --region us-west-2 --policy ReadOnlyAccess
+tsm aws enroll --region us-west-2
 ```
 
-`--policy` sets what a session can do.
-Select the narrowest policy that you can use.
+A session gets the AWS managed policy `PowerUserAccess`.
+It can change or delete almost everything in the account, but it cannot manage IAM users, groups, or policies.
+To permit less, add `--policy`, for example `--policy ReadOnlyAccess`.
+To change the policy later, run `tsm aws enroll --policy <policy>`.
 
 This command creates the key and a CloudFormation template.
 If you have more than one AWS profile, it asks which one to deploy with. Then it shows the account, the policy, and the exact `aws` command.
@@ -320,7 +322,7 @@ Without a terminal, `tsm aws enroll` does not deploy.
 It prints the plan and a command that names the AWS account:
 
 ```bash
-tsm aws enroll --region us-west-2 --policy ReadOnlyAccess --admin-profile admin --json
+tsm aws enroll --region us-west-2 --admin-profile admin --json
 tsm aws deploy --admin-profile admin --account 123456789012 --write-config
 ```
 

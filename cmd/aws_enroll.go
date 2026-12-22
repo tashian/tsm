@@ -27,6 +27,9 @@ type awsEnrollOptions struct {
 	Deploy   awsDeployOptions
 }
 
+// defaultAWSPolicy is for new enrollments only. A renewal keeps its policy.
+const defaultAWSPolicy = "PowerUserAccess"
+
 func newAWSEnrollCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "enroll",
@@ -44,6 +47,7 @@ stay the same, and the current certificate works until the new
 one is deployed.
 
 Examples:
+  tsm aws enroll --region us-west-2
   tsm aws enroll --region us-west-2 --policy ReadOnlyAccess
   tsm aws enroll
   tsm aws enroll --admin-profile admin --json`,
@@ -63,7 +67,7 @@ Examples:
 	}
 	cmd.Flags().String("admin-profile", "", "AWS CLI profile to deploy with")
 	cmd.Flags().String("region", "", "AWS region, for example us-west-2")
-	cmd.Flags().String("policy", "", "AWS managed policy name or policy ARN: what a session can do")
+	cmd.Flags().String("policy", "", "AWS managed policy name or policy ARN: what a session can do (default "+defaultAWSPolicy+" for a new enrollment)")
 	cmd.Flags().Duration("duration", 0, "session length, 15m to 12h (default 12h)")
 	cmd.Flags().Int("days", 0, "certificate lifetime in days (default 730)")
 	return cmd
@@ -129,9 +133,9 @@ func newAWSEnrollment(store awsra.Store, opts awsEnrollOptions) (e *awsra.Enroll
 		e, err = store.LoadPending(opts.Name)
 	}
 	if errors.Is(err, fs.ErrNotExist) {
-		if opts.Region == "" || opts.Policy == "" {
-			return nil, false, errors.New("a new enrollment needs --region and --policy, for example:\n" +
-				"  tsm aws enroll --region us-west-2 --policy ReadOnlyAccess")
+		if opts.Region == "" {
+			return nil, false, errors.New("a new enrollment needs --region, for example:\n" +
+				"  tsm aws enroll --region us-west-2")
 		}
 		id := make([]byte, 4)
 		if _, err := rand.Read(id); err != nil {
@@ -140,7 +144,7 @@ func newAWSEnrollment(store awsra.Store, opts awsEnrollOptions) (e *awsra.Enroll
 		// The random part keeps two Macs in one account apart.
 		e = &awsra.Enrollment{
 			Name: opts.Name, CommonName: "tsm-" + opts.Name + "-" + hex.EncodeToString(id),
-			DurationSeconds: 43200, Days: 730,
+			PolicyARN: awsra.PolicyARN(defaultAWSPolicy), DurationSeconds: 43200, Days: 730,
 		}
 	} else if err != nil {
 		return nil, false, err

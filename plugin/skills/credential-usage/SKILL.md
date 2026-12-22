@@ -68,8 +68,8 @@ curl -H @<(printf 'Authorization: Bearer %s\n' "$(tsm get gh-pat)") https://api.
 
 To set up or renew `tsm aws` when the user asks:
 
-1. Ask which AWS profile can manage IAM and CloudFormation (not `tsm`; `aws configure list-profiles` shows them). For a new setup, also ask for the region and the policy, and recommend the narrowest policy that does the job.
-2. `tsm aws enroll --region <region> --policy <policy> --admin-profile <profile> --json`. To renew, leave out `--region` and `--policy`. This changes nothing in AWS.
+1. Ask which AWS profile can manage IAM and CloudFormation (not `tsm`; `aws configure list-profiles` shows them). For a new setup, also ask for the region. The policy is `PowerUserAccess` unless you give `--policy`; tell the user that, and offer a narrower one such as `ReadOnlyAccess`.
+2. `tsm aws enroll --region <region> [--policy <policy>] --admin-profile <profile> --json`. To renew, leave out `--region` and `--policy`; the policy stays the same. This changes nothing in AWS.
 3. Show the user `account`, `acting_as`, `policy_arn`, and `region`, and offer to show the template (`tsm aws template`, no secrets). Wait for a clear yes. A request to set it up is not approval of the account and policy.
 4. Run the `deploy_command` from the output unchanged, with `--json`. If it fails, fix the cause and run it again; do not enroll again. It tests the new profile at the end, so warn the user about one Touch ID prompt.
 5. If `default_uses_tsm` is false, `aws` commands still need `--profile`. Offer `tsm aws default`, which makes tsm the default AWS profile and renames the current one to `admin`. Wait for a yes.
