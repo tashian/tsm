@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"tsm/internal/awsra"
 )
@@ -23,6 +24,8 @@ type fakeAWS struct {
 	template   []byte
 	calls      []string
 	path       string // of the template file
+	loginDir   string // "" if aws login has no sessions
+	failTest   bool
 }
 
 func newFakeAWS(t *testing.T) *fakeAWS {
@@ -33,7 +36,16 @@ func (f *fakeAWS) run(args ...string) ([]byte, error) {
 	line := strings.Join(args, " ")
 	f.calls = append(f.calls, line)
 	switch args[0] + " " + args[1] {
+	case "logout --all":
+		f.loginDir = ""
+		return []byte("Removed 1 cached login credential."), nil
 	case "sts get-caller-identity":
+		if args[3] == "tsm" {
+			if f.failTest {
+				return nil, errors.New("access denied")
+			}
+			return json.Marshal(map[string]string{"Account": f.account, "Arn": "arn:aws:sts::" + f.account + ":assumed-role/dev/ab"})
+		}
 		return json.Marshal(map[string]string{"Account": f.account, "Arn": f.arn})
 	case "configure list-profiles":
 		return []byte(f.profiles), nil
@@ -82,6 +94,7 @@ func (f *fakeAWS) count(prefix string) (n int) {
 
 func (f *fakeAWS) options(out *bytes.Buffer) awsDeployOptions {
 	return awsDeployOptions{Name: "default", AdminProfile: "admin", AWS: f.run, Stdout: out, Progress: out,
+		Sleep: func(time.Duration) {}, LoginDir: func() string { return f.loginDir },
 		Confirm:     func(string, string, bool) (bool, error) { f.t.Fatal("unexpected prompt"); return false, nil },
 		PickProfile: func([]string) (string, error) { f.t.Fatal("unexpected prompt"); return "", nil }}
 }
@@ -253,6 +266,64 @@ func TestAWSDeploy_AsksForProfileOnlyIfThereIsAChoice(t *testing.T) {
 		if want == "" && !strings.Contains(out.String(), "Using AWS profile 'default'") {
 			t.Errorf("did not say which profile it uses:\n%s", out.String())
 		}
+	}
+}
+
+func TestAWSDeploy_TestsProfileThenOffersLogout(t *testing.T) {
+	for name, c := range map[string]struct {
+		interactive, failTest, loginFiles, answer bool
+		wantLogout                                bool
+		wantOutput                                string
+	}{
+		"yes":            {true, false, true, true, true, "It works."},
+		"no":             {true, false, true, false, false, "run 'aws logout --all'"},
+		"no login files": {true, false, false, true, false, "It works."},
+		"test failed":    {true, true, true, true, false, ""},
+		"agent":          {false, false, true, false, false, "run 'aws logout --all'"},
+	} {
+		s, f := pendingAWS(t), newFakeAWS(t)
+		f.failTest = c.failTest
+		if c.loginFiles {
+			f.loginDir = "/x/.aws/login/cache"
+		}
+		var out bytes.Buffer
+		opts := f.options(&out)
+		opts.Account, opts.WriteConfig, opts.Interactive = f.account, true, c.interactive
+		if c.interactive {
+			opts.Confirm = func(title, description string, _ bool) (bool, error) {
+				if !strings.Contains(description, "'aws logout --all'") {
+					t.Errorf("%s: unexpected question %q %q", name, title, description)
+				}
+				return c.answer, nil
+			}
+		}
+		err := runAWSDeploy(s, opts)
+		if (err != nil) != c.failTest {
+			t.Errorf("%s: err = %v", name, err)
+		}
+		if c.failTest && !strings.Contains(err.Error(), "enrollment is complete") {
+			t.Errorf("%s: err = %v", name, err)
+		}
+		if (f.count("logout") == 1) != c.wantLogout || !strings.Contains(out.String(), c.wantOutput) {
+			t.Errorf("%s: calls = %v\n%s", name, f.calls, out.String())
+		}
+		if _, err := s.Load("default"); err != nil {
+			t.Errorf("%s: enrollment not saved: %v", name, err)
+		}
+	}
+}
+
+func TestAWSLoginDir(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("AWS_LOGIN_CACHE_DIRECTORY", dir)
+	if got := awsLoginDir(); got != "" {
+		t.Errorf("empty directory: got %q", got)
+	}
+	if err := os.WriteFile(filepath.Join(dir, strings.Repeat("a1", 32)+".json"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := awsLoginDir(); got != dir {
+		t.Errorf("got %q", got)
 	}
 }
 

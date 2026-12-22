@@ -48,12 +48,17 @@ func runAWSLink(store awsra.Store, name string, stdin io.Reader, stdout io.Write
 		return err
 	}
 
-	return printAWSReady(stdout, e, false)
+	return printAWSReady(stdout, e, awsReady{})
 }
 
-// printAWSReady ends a setup or renewal. configured means that the AWS config
-// file already has the profile.
-func printAWSReady(stdout io.Writer, e *awsra.Enrollment, configured bool) error {
+// awsReady is what a setup or renewal did after the stack was linked.
+type awsReady struct {
+	Configured bool // the AWS config file has the profile
+	Verified   bool // the profile started a session
+	LoginFiles bool // 'aws login' still has plaintext sessions on this Mac
+}
+
+func printAWSReady(stdout io.Writer, e *awsra.Enrollment, done awsReady) error {
 	expires, err := e.Expires()
 	if err != nil {
 		return err
@@ -63,16 +68,24 @@ func printAWSReady(stdout io.Writer, e *awsra.Enrollment, configured bool) error
 		return printJSONTo(stdout, map[string]any{
 			"name": e.Name, "role_arn": e.RoleARN, "region": e.Region,
 			"certificate_expires": expires.UTC().Format(time.RFC3339),
-			"profile":             profile, "profile_configured": configured,
+			"profile":             profile, "profile_configured": done.Configured,
+			"verified": done.Verified, "aws_login_files_remain": done.LoginFiles,
 			"credential_process": credentialProcess(e.Name),
 		})
 	}
 	fmt.Fprintf(stdout, "AWS enrollment '%s' is ready. Its certificate expires on %s.\n", e.Name, expires.Local().Format(time.DateOnly))
-	if !configured {
+	if !done.Configured {
 		fmt.Fprintf(stdout, "\nMake sure that ~/.aws/config has this profile:\n\n[profile %s]\nregion = %s\ncredential_process = %s\n\n",
 			profile, e.Region, credentialProcess(e.Name))
 	}
-	fmt.Fprintf(stdout, "Try it: aws sts get-caller-identity --profile %s\n", profile)
+	if done.Verified {
+		fmt.Fprintf(stdout, "Use it: add '--profile %s' to aws commands, or set AWS_PROFILE=%s.\n", profile, profile)
+	} else {
+		fmt.Fprintf(stdout, "Try it: aws sts get-caller-identity --profile %s\n", profile)
+	}
+	if done.LoginFiles {
+		fmt.Fprintf(stdout, "\n'aws login' still keeps AWS sessions in plaintext files. To delete them, run '%s'.\nProfiles that use 'aws login' then stop working until you sign in again.\n", awsLogoutCommand)
+	}
 	return nil
 }
 

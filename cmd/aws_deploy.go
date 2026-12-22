@@ -34,6 +34,8 @@ type awsDeployOptions struct {
 	AWS          awsCLI
 	Confirm      func(title, description string, preset bool) (bool, error)
 	PickProfile  func(profiles []string) (string, error)
+	Sleep        func(time.Duration)
+	LoginDir     func() string
 	Stdout       io.Writer // the result
 	Progress     io.Writer // the plan and progress: stderr in JSON mode
 }
@@ -48,7 +50,8 @@ func newAWSDeployCmd() *cobra.Command {
 		Use:   "deploy",
 		Short: "Deploy a new or renewed enrollment to AWS, and start to use it",
 		Long: `Runs the aws CLI to deploy the template from 'tsm aws enroll', then links the
-stack to this Mac. In a terminal, it shows the plan and asks first.
+stack to this Mac. In a terminal, it shows the plan and asks first. If the AWS
+config file has the profile, it then tests the profile, which needs Touch ID.
 
 Without a terminal, --admin-profile and --account are necessary. --account is
 the AWS account that the user approved. The command stops if the admin profile
@@ -78,6 +81,8 @@ func defaultAWSDeployOptions(name string) awsDeployOptions {
 		AWS:         execAWS,
 		Confirm:     confirmForm,
 		PickProfile: pickProfileForm,
+		Sleep:       time.Sleep,
+		LoginDir:    awsLoginDir,
 		Stdout:      os.Stdout,
 		Progress:    os.Stdout,
 	}
@@ -239,7 +244,17 @@ func runAWSDeploy(store awsra.Store, opts awsDeployOptions) error {
 		// The enrollment works. Only the config file needs attention.
 		fmt.Fprintf(opts.Progress, "Cannot update the AWS config file: %v\n", err)
 	}
-	return printAWSReady(opts.Stdout, e, configured)
+	result := awsReady{Configured: configured}
+	if configured {
+		if err := verifyAWS(e, opts); err != nil {
+			return err
+		}
+		result.Verified = true
+		if result.LoginFiles, err = offerAWSLogout(opts); err != nil {
+			fmt.Fprintf(opts.Progress, "Not signed out of 'aws login': %v\n", err)
+		}
+	}
+	return printAWSReady(opts.Stdout, e, result)
 }
 
 // chooseAdminProfile asks only if there is a choice. The plan shows the

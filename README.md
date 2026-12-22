@@ -261,7 +261,7 @@ A process in an approved session can get the session credentials and copy them.
 They then work until they expire, up to 12 hours later, so select a narrow policy.
 
 You need a login such as `aws login` to deploy and to renew.
-After that, delete its files:
+After that, let `tsm` delete its files, or run:
 
 ```bash
 aws logout --all
@@ -293,11 +293,16 @@ If the deployment fails, correct the problem and run `tsm aws deploy`.
 `tsm` then offers to add this profile to your AWS config file.
 It does not change a profile that exists.
 
+Last, `tsm` tests the profile, which needs one Touch ID activation.
+If `aws login` has sessions on your Mac, `tsm` offers to delete them with `aws logout --all`.
+
 ```ini
 [profile tsm]
 region = us-west-2
 credential_process = /path/to/tsm aws credentials
 ```
+
+To test the profile again:
 
 ```bash
 aws sts get-caller-identity --profile tsm
