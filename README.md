@@ -11,6 +11,7 @@ It gets your unencrypted credentials off of disk, but requires fewer Touch ID ac
 Your coding agent needs credentials to run networked CLIs and make API calls.
 Keeping those credentials in plaintext `.env` and JSON files is insecure.
 Even in the macOS Keychain, your secrets can be readable by any process running as you.
+Official tools have the same problem: [`aws login` keeps your AWS session in a plaintext file](#why-not-aws-login).
 
 A credential gateway like OneCLI makes sense if you have a fleet of agents that should never see your real API keys.
 It's a lot of machinery for one developer on one machine.
@@ -21,7 +22,7 @@ For individual secrets you'd rather approve on every read, there's a `[confirm]`
 
 `tsm` is small enough to audit.
 For comparison, Bitwarden is about 1.8 million lines of code.
-`tsm` is about 6,300 lines of Go and Swift, not counting tests.
+`tsm` is about 6,800 lines of Go and Swift, not counting tests.
 
 ## Install
 
@@ -235,10 +236,41 @@ tsm get gh-pat --format "env GITHUB_TOKEN" > "$ENVFILE"
 The private key is in your Mac's Secure Enclave and cannot leave it.
 One Touch ID activation starts a session of up to 12 hours.
 
+### Why not `aws login`?
+
+`aws login` keeps your session in plaintext JSON files in [`~/.aws/login/cache`](https://docs.aws.amazon.com/cli/latest/userguide/cli-configure-sign-in.html).
+Each file contains:
+
+- Temporary AWS credentials, which the CLI refreshes every 15 minutes.
+- A refresh token, which gets new credentials for up to 12 hours after you sign in.
+- The private key that the refresh token is bound to. This binding is a protection against a stolen token, but the key is in the same file.
+
+A process that runs as you can copy the file and use your AWS access on a different computer.
+There is no Touch ID prompt, and the access is as broad as the login that you used.
+
+| | `aws login` | `tsm aws` |
+|---|---|---|
+| Long-lived secret | Refresh token and key, in a file | Private key, in the Secure Enclave |
+| Session credentials | In a file | In the memory of `tsmd` |
+| Who can use a session | All processes that run as you | One terminal or agent session |
+| To start a session | Browser | Touch ID |
+| Permissions | Those of your login | The `--policy` that you select |
+
+`tsm` does not remove all of the risk.
+A process in an approved session can get the session credentials and copy them.
+They then work until they expire, up to 12 hours later, so select a narrow policy.
+
+You need a login such as `aws login` to deploy and to renew.
+After that, delete its files:
+
+```bash
+aws logout --all
+```
+
 ### Set up
 
 You need the AWS CLI and an AWS login that can manage CloudFormation, IAM, and Roles Anywhere.
-Keep that login after you set up `tsm`.
+Make sure that you can sign in with it again later.
 You need it to renew the certificate, and `tsm` cannot replace it.
 
 ```bash
