@@ -277,4 +277,38 @@ final class JSONRPCHandlerTests: XCTestCase {
             XCTFail("expected locked field in other-session status response")
         }
     }
+
+    // MARK: - AWS
+
+    func testAWSSessionNeedsNoVaultAndEndsWithLock() async {
+        let handler = JSONRPCHandler(vault: vault, aws: AWSBroker(
+            signer: MockAWSSigner(), accessLog: MockAccessLog(), startTime: { _ in 1 }))
+        let f = AWSRequestFixture()
+        let id: [String: JSONValue] = ["enrollment": .string("e1")]
+
+        var r = await handler.handle(makeRequest(method: "aws.session.get", params: id), sessionID: sid)
+        XCTAssertEqual(r.result, .object(["credentials": .null]))
+
+        r = await handler.handle(makeRequest(method: "aws.sign", params: id.merging([
+            "canonical_request": .string(f.canonical), "body": .string(f.body),
+            "amz_date": .string(f.date), "region": .string(f.region),
+            "key_blob": .string("QUJD")]) { $1 }), sessionID: sid)
+        XCTAssertEqual(r.result, .object(["signature": .string("ab01")]))
+
+        let end = Int(Date().timeIntervalSince1970) + 3600
+        r = await handler.handle(makeRequest(method: "aws.session.put", params: id.merging([
+            "credentials": .string("creds"), "expires_at": .int(end)]) { $1 }), sessionID: sid)
+        XCTAssertNil(r.error)
+        r = await handler.handle(makeRequest(method: "aws.session.status", params: id), sessionID: sid)
+        XCTAssertEqual(r.result, .object(["expires_at": .int(end)]))
+
+        await vault.lockAll()   // screen lock and sleep
+        r = await handler.handle(makeRequest(method: "aws.session.get", params: id), sessionID: sid)
+        XCTAssertEqual(r.result, .object(["credentials": .string("creds")]))
+
+        _ = await handler.handle(makeRequest(method: "vault.lock"), sessionID: sid)   // tsm lock
+        r = await handler.handle(makeRequest(method: "aws.session.get", params: id), sessionID: sid)
+        XCTAssertEqual(r.result, .object(["credentials": .null]))
+        XCTAssertFalse(auth.authenticateCalled)
+    }
 }

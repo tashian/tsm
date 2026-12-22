@@ -11,6 +11,7 @@ It gets your unencrypted credentials off of disk, but requires fewer Touch ID ac
 Your coding agent needs credentials to run networked CLIs and make API calls.
 Keeping those credentials in plaintext `.env` and JSON files is insecure.
 Even in the macOS Keychain, your secrets can be readable by any process running as you.
+Official tools have the same problem: [`aws login` keeps your AWS session in a plaintext file](#why-not-aws-login).
 
 A credential gateway like OneCLI makes sense if you have a fleet of agents that should never see your real API keys.
 It's a lot of machinery for one developer on one machine.
@@ -21,7 +22,7 @@ For individual secrets you'd rather approve on every read, there's a `[confirm]`
 
 `tsm` is small enough to audit.
 For comparison, Bitwarden is about 1.8 million lines of code.
-`tsm` is about 4,700 lines of Go and Swift, not counting tests.
+`tsm` is about 6,800 lines of Go and Swift, not counting tests.
 
 ## Install
 
@@ -229,6 +230,140 @@ ENVFILE=$(mktemp)
 tsm get gh-pat --format "env GITHUB_TOKEN" > "$ENVFILE"
 ```
 
+## AWS without stored keys
+
+`tsm aws` gets temporary AWS credentials through [IAM Roles Anywhere](https://docs.aws.amazon.com/rolesanywhere/latest/userguide/introduction.html).
+The private key is in your Mac's Secure Enclave and cannot leave it.
+One Touch ID activation starts a session of up to 12 hours.
+
+### Why not `aws login`?
+
+`aws login` keeps your session in plaintext JSON files in [`~/.aws/login/cache`](https://docs.aws.amazon.com/cli/latest/userguide/cli-configure-sign-in.html).
+Each file contains:
+
+- Temporary AWS credentials, which the CLI refreshes every 15 minutes.
+- A refresh token, which gets new credentials for up to 12 hours after you sign in.
+- The private key that the refresh token is bound to. This binding is a protection against a stolen token, but the key is in the same file.
+
+A process that runs as you can copy the file and use your AWS access on a different computer.
+There is no Touch ID prompt, and the access is as broad as the login that you used.
+
+| | `aws login` | `tsm aws` |
+|---|---|---|
+| Long-lived secret | Refresh token and key, in a file | Private key, in the Secure Enclave |
+| Session credentials | In a file | In the memory of `tsmd` |
+| Who can use a session | All processes that run as you | One terminal or agent session |
+| To start a session | Browser | Touch ID |
+| Permissions | Those of your login | The `--policy` that you select |
+
+`tsm` does not remove all of the risk.
+A process in an approved session can get the session credentials and copy them.
+They then work until they expire, up to 12 hours later, so select a narrow policy.
+
+You need a login such as `aws login` to deploy and to renew.
+After that, let `tsm` delete its files, or run:
+
+```bash
+aws logout --all
+```
+
+### Set up
+
+You need the AWS CLI and an AWS login that can manage CloudFormation, IAM, and Roles Anywhere.
+Make sure that you can sign in with it again later.
+You need it to renew the certificate, and `tsm` cannot replace it.
+
+```bash
+tsm aws enroll --region us-west-2
+```
+
+A session gets the AWS managed policy `PowerUserAccess`.
+It can change or delete almost everything in the account, but it cannot manage IAM users, groups, or policies.
+To permit less, add `--policy`, for example `--policy ReadOnlyAccess`.
+To change the policy later, run `tsm aws enroll --policy <policy>`.
+
+This command creates the key and a CloudFormation template.
+If you have more than one AWS profile, it asks which one to deploy with. Then it shows the account, the policy, and the exact `aws` command.
+It changes your AWS account only if you answer Yes.
+If you answer No, it prints the commands so that you can run them yourself.
+
+To read the template first, answer No and run `tsm aws template`.
+The template is on disk only during the deployment, in a temporary directory.
+
+If the deployment fails, correct the problem and run `tsm aws deploy`.
+
+`tsm` then offers to add this profile to your AWS config file.
+It does not change a profile that exists.
+
+Last, `tsm` tests the profile, which needs one Touch ID activation.
+It then offers to make `tsm` your default AWS profile, so that `aws` commands do not need `--profile`.
+Your current default profile keeps its settings under the name `admin`.
+To do this later, run `tsm aws default`.
+
+If `aws login` has sessions on your Mac, `tsm` offers to delete them with `aws logout --all`.
+
+```ini
+[profile tsm]
+region = us-west-2
+credential_process = /path/to/tsm aws credentials
+```
+
+To test the profile again:
+
+```bash
+aws sts get-caller-identity --profile tsm
+```
+
+To use a second account or role, add `--name`, for example `tsm aws enroll --name prod`.
+
+### Set up with an agent
+
+Without a terminal, `tsm aws enroll` does not deploy.
+It prints the plan and a command that names the AWS account:
+
+```bash
+tsm aws enroll --region us-west-2 --admin-profile admin --json
+tsm aws deploy --admin-profile admin --account 123456789012 --write-config
+```
+
+`tsm aws deploy` stops if the profile is for a different account.
+The plugin does not auto-approve these commands, so Claude Code asks you before it runs them.
+Examine the account and the policy before you approve.
+
+### Sessions
+
+An AWS session belongs to one terminal or agent session, as a vault unlock does.
+But it is separate from the vault:
+
+- It does not use the vault TTL. It continues until AWS expires it. To make sessions shorter, use `tsm aws enroll --duration 1h`.
+- It continues when the screen locks or the Mac sleeps, so that long agent jobs do not stop.
+- `tsm lock` ends it. A restart of `tsmd` also ends it, because `tsmd` keeps sessions only in memory.
+
+`tsm lock` does not revoke credentials that a process already has.
+They work until they expire.
+
+### Renew the certificate
+
+The certificate lasts two years.
+`tsm status` shows the date, and tells you when fewer than 30 days remain.
+After it expires, `aws` commands fail with a message that tells you to run:
+
+```bash
+tsm aws enroll
+```
+
+With no flags, this command keeps your settings and updates the same stack.
+Use a different AWS login to deploy it, for example `aws login --profile admin`, because the expired profile cannot renew itself.
+
+Do the same if you add or remove a fingerprint.
+The key accepts only the fingerprints that were enrolled when you created it.
+
+### If you lose the Mac
+
+From a different computer, delete the CloudFormation stack.
+Its name starts with `tsm-`.
+This removes the trust anchor and the role.
+
 ## Security model
 
 The Go CLI (`tsm`) talks JSON-RPC over a Unix socket to a Swift daemon (`tsmd`) that it starts on demand.
@@ -276,7 +411,7 @@ With `--json`, the error looks like this:
 {"error":{"code":-32002,"name":"auth_required","message":"Authentication required"}}
 ```
 
-The `name` is `vault_locked`, `auth_required`, `secret_not_found`, `auth_unavailable`, or a JSON-RPC protocol error.
+The `name` is `vault_locked`, `auth_required`, `secret_not_found`, `auth_unavailable`, `aws_key_unusable`, or a JSON-RPC protocol error.
 Errors that don't come from the daemon have only a `message`.
 
 ## CI
@@ -313,7 +448,7 @@ The scratch daemon exits after its idle timeout.
 
 ## Build from source
 
-You'll need macOS with Touch ID (Apple Silicon recommended), Go 1.25+, and Swift 5.9+ from the Xcode Command Line Tools.
+You'll need macOS with Touch ID (Apple Silicon recommended), Go 1.27.5+, and Swift 5.9+ from the Xcode Command Line Tools.
 Make sure `~/.local/bin` is on your `$PATH`.
 
 From the repo root:

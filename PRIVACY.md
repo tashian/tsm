@@ -13,13 +13,18 @@ tsm stores these items on your Mac only:
 - **The vault.** The vault contains the secrets that you add, with their names, descriptions, and tags. tsm encrypts the vault and keeps it at `~/.local/share/tsm/vault.enc`.
 - **The master key.** tsm keeps the key that decrypts the vault in the macOS Keychain.
 - **The access log.** For each vault operation, tsm writes the time, the operation, the secret name, the result, and the client process to `~/.local/share/tsm/access.log`. The access log does not contain secret values.
+- **AWS enrollments.** If you use `tsm aws`, tsm keeps a certificate, the names of your AWS resources, and an encrypted key at `~/.local/share/tsm/aws/`. Only the Secure Enclave of your Mac can use the key. tsm keeps AWS session credentials in memory only.
 - **The daemon log.** `tsmd` writes diagnostic messages to `~/.local/share/tsm/tsmd.log`. The daemon log does not contain secret values.
 
 If you set `XDG_DATA_HOME`, tsm uses that directory instead of `~/.local/share`.
 
 ## Network connections
 
-The `tsm` CLI and the `tsmd` daemon do not make network connections. They communicate with each other through a Unix socket on your Mac.
+The `tsm` CLI and the `tsmd` daemon communicate with each other through a Unix socket on your Mac. The `tsmd` daemon does not make network connections.
+
+The `tsm` CLI makes one type of network connection, and only if you set up `tsm aws`. To start an AWS session, it sends a signed request to AWS IAM Roles Anywhere in the region that you selected. The request contains your certificate and the names of your AWS role, profile, and trust anchor. It does not contain data from the vault.
+
+When you approve a deployment, `tsm aws enroll` or `tsm aws deploy` runs the `aws` CLI on your Mac. The `aws` CLI sends the CloudFormation template to AWS with the profile that you selected. tsm does not read the credentials of that profile.
 
 ## The Claude Code plugin
 

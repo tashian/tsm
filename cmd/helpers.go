@@ -117,6 +117,8 @@ func errorName(code int) string {
 		return "secret_not_found"
 	case jsonrpc.CodeAuthUnavailable:
 		return "auth_unavailable"
+	case jsonrpc.CodeAWSKeyUnusable:
+		return "aws_key_unusable"
 	case -32700:
 		return "parse_error"
 	case -32600:

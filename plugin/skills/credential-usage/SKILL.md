@@ -64,6 +64,17 @@ curl -H @<(printf 'Authorization: Bearer %s\n' "$(tsm get gh-pat)") https://api.
 
 **`tsm get --format`** offers `env VAR`, `pgpass`, and `aws-credential-process`. It refuses a TTY and cannot be combined with `--to-file`, so redirect into a `mktemp` file. For AWS, put `credential_process = tsm get aws-prod --format aws-credential-process` under a profile in `~/.aws/config`.
 
+**AWS through `tsm aws`**: if `tsm status` shows an `AWS '<name>'` line, the user has AWS access with no stored key. Use the profile (`aws s3 ls --profile tsm`; `tsm-<name>` for other names; check `~/.aws/config`). Never run `tsm aws credentials` yourself; it prints credentials. The first `aws` command in a session prompts Touch ID once, so give one line of warning. If it fails because the certificate expired or the key is unusable, offer to renew it with the steps below, or the user can run `tsm aws enroll` in their own terminal.
+
+To set up or renew `tsm aws` when the user asks:
+
+1. Ask which AWS profile can manage IAM and CloudFormation (not `tsm`; `aws configure list-profiles` shows them). For a new setup, also ask for the region. The policy is `PowerUserAccess` unless you give `--policy`; tell the user that, and offer a narrower one such as `ReadOnlyAccess`.
+2. `tsm aws enroll --region <region> [--policy <policy>] --admin-profile <profile> --json`. To renew, leave out `--region` and `--policy`; the policy stays the same. This changes nothing in AWS.
+3. Show the user `account`, `acting_as`, `policy_arn`, and `region`, and offer to show the template (`tsm aws template`, no secrets). Wait for a clear yes. A request to set it up is not approval of the account and policy.
+4. Run the `deploy_command` from the output unchanged, with `--json`. If it fails, fix the cause and run it again; do not enroll again. It tests the new profile at the end, so warn the user about one Touch ID prompt.
+5. If `default_uses_tsm` is false, `aws` commands still need `--profile`. Offer `tsm aws default`, which makes tsm the default AWS profile and renames the current one to `admin`. Wait for a yes.
+6. If the output has `"aws_login_files_remain": true`, tell the user that `aws login` keeps sessions in plaintext files, and offer to run `aws logout --all`. Wait for a yes: it signs out every profile that uses `aws login`.
+
 **Writes its own env file** on startup (a test harness dumping `.env.test`): say so before launching, and delete that file when the process exits.
 
 **Owns its own OAuth flow** (`gcloud auth login`, `gh auth login`): use that, not the vault.

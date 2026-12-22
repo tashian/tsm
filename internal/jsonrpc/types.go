@@ -43,4 +43,5 @@ const (
 	CodeAuthRequired    = -32002
 	CodeSecretNotFound  = -32003
 	CodeAuthUnavailable = -32004
+	CodeAWSKeyUnusable  = -32005
 )
