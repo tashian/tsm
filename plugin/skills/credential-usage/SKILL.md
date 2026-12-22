@@ -72,7 +72,8 @@ To set up or renew `tsm aws` when the user asks:
 2. `tsm aws enroll --region <region> --policy <policy> --admin-profile <profile> --json`. To renew, leave out `--region` and `--policy`. This changes nothing in AWS.
 3. Show the user `account`, `acting_as`, `policy_arn`, and `region`, and offer to show the template (`tsm aws template`, no secrets). Wait for a clear yes. A request to set it up is not approval of the account and policy.
 4. Run the `deploy_command` from the output unchanged, with `--json`. If it fails, fix the cause and run it again; do not enroll again. It tests the new profile at the end, so warn the user about one Touch ID prompt.
-5. If the output has `"aws_login_files_remain": true`, tell the user that `aws login` keeps sessions in plaintext files, and offer to run `aws logout --all`. Wait for a yes: it signs out every profile that uses `aws login`.
+5. If `default_uses_tsm` is false, `aws` commands still need `--profile`. Offer `tsm aws default`, which makes tsm the default AWS profile and renames the current one to `admin`. Wait for a yes.
+6. If the output has `"aws_login_files_remain": true`, tell the user that `aws login` keeps sessions in plaintext files, and offer to run `aws logout --all`. Wait for a yes: it signs out every profile that uses `aws login`.
 
 **Writes its own env file** on startup (a test harness dumping `.env.test`): say so before launching, and delete that file when the process exits.
 

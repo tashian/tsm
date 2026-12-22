@@ -43,6 +43,28 @@ func verifyAWS(e *awsra.Enrollment, opts awsDeployOptions) error {
 	return nil
 }
 
+// offerAWSDefault offers to make this enrollment the default profile, and
+// shows that it works. It asks only in a terminal, and not if the default
+// profile already uses an enrollment.
+func offerAWSDefault(e *awsra.Enrollment, opts awsDeployOptions) (bool, error) {
+	if current := defaultEnrollment(opts.AWS); current != "" || !opts.Interactive {
+		return current == e.Name, nil
+	}
+	keepAs := "old-default"
+	if opts.AdminProfile == "default" {
+		keepAs = "admin"
+	}
+	done, err := makeAWSDefault(e, opts, keepAs)
+	if err != nil || !done {
+		return false, err
+	}
+	// This uses the session from verifyAWS, so it needs no Touch ID.
+	fmt.Fprint(opts.Progress, "\n$ aws sts get-caller-identity\n")
+	out, err := opts.AWS("sts", "get-caller-identity", "--profile", "default", "--output", "json")
+	fmt.Fprintln(opts.Progress, string(out))
+	return true, err
+}
+
 var awsLoginFile = regexp.MustCompile(`^[0-9a-f]{64}\.json$`)
 
 // awsLoginDir returns the directory where 'aws login' keeps sessions in

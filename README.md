@@ -294,6 +294,10 @@ If the deployment fails, correct the problem and run `tsm aws deploy`.
 It does not change a profile that exists.
 
 Last, `tsm` tests the profile, which needs one Touch ID activation.
+It then offers to make `tsm` your default AWS profile, so that `aws` commands do not need `--profile`.
+Your current default profile keeps its settings under the name `admin`.
+To do this later, run `tsm aws default`.
+
 If `aws login` has sessions on your Mac, `tsm` offers to delete them with `aws logout --all`.
 
 ```ini
@@ -347,7 +351,7 @@ tsm aws enroll
 ```
 
 With no flags, this command keeps your settings and updates the same stack.
-Use a different AWS login to deploy it, because the expired profile cannot renew itself.
+Use a different AWS login to deploy it, for example `aws login --profile admin`, because the expired profile cannot renew itself.
 
 Do the same if you add or remove a fingerprint.
 The key accepts only the fingerprints that were enrolled when you created it.

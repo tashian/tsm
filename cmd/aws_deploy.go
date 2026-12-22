@@ -250,6 +250,9 @@ func runAWSDeploy(store awsra.Store, opts awsDeployOptions) error {
 			return err
 		}
 		result.Verified = true
+		if result.Default, err = offerAWSDefault(e, opts); err != nil {
+			fmt.Fprintf(opts.Progress, "Default AWS profile not changed: %v\n\n", err)
+		}
 		if result.LoginFiles, err = offerAWSLogout(opts); err != nil {
 			fmt.Fprintf(opts.Progress, "Not signed out of 'aws login': %v\n", err)
 		}
@@ -272,6 +275,9 @@ func chooseAdminProfile(store awsra.Store, opts awsDeployOptions) (string, error
 	}
 	for _, e := range enrollments {
 		own = append(own, awsProfile(e.Name))
+	}
+	if slices.Contains(profiles, "default") && defaultEnrollment(opts.AWS) != "" {
+		own = append(own, "default")
 	}
 	profiles = slices.DeleteFunc(profiles, func(p string) bool { return slices.Contains(own, p) })
 	if len(profiles) == 0 {

@@ -54,6 +54,6 @@ func runAWSRemove(store awsra.Store, name string, stdout io.Writer) error {
 		return printJSONTo(stdout, map[string]any{"ok": true, "delete_stack_command": deleteStack})
 	}
 	fmt.Fprintf(stdout, "AWS enrollment '%s' removed from this Mac. To remove its role and trust anchor from AWS:\n\n   %s\n\n", name, deleteStack)
-	fmt.Fprintf(stdout, "Credentials that AWS already issued work until they expire. Also remove [profile %s] from ~/.aws/config.\n", awsProfile(name))
+	fmt.Fprintf(stdout, "Credentials that AWS already issued work until they expire. Also remove [profile %s] from ~/.aws/config,\nand [default] if it uses tsm.\n", awsProfile(name))
 	return nil
 }

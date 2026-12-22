@@ -29,7 +29,7 @@ the vault's TTL, and it continues while the screen is locked.
 To set up, run 'tsm aws enroll' and follow the steps that it prints.`,
 	}
 	cmd.PersistentFlags().String("name", defaultAWSName, "enrollment name, if you use more than one account or role")
-	cmd.AddCommand(newAWSEnrollCmd(), newAWSDeployCmd(), newAWSTemplateCmd(), newAWSLinkCmd(), newAWSCredentialsCmd(), newAWSRemoveCmd())
+	cmd.AddCommand(newAWSEnrollCmd(), newAWSDeployCmd(), newAWSTemplateCmd(), newAWSLinkCmd(), newAWSDefaultCmd(), newAWSCredentialsCmd(), newAWSRemoveCmd())
 	return cmd
 }
 

@@ -55,6 +55,7 @@ func runAWSLink(store awsra.Store, name string, stdin io.Reader, stdout io.Write
 type awsReady struct {
 	Configured bool // the AWS config file has the profile
 	Verified   bool // the profile started a session
+	Default    bool // the default AWS profile uses this enrollment
 	LoginFiles bool // 'aws login' still has plaintext sessions on this Mac
 }
 
@@ -69,7 +70,7 @@ func printAWSReady(stdout io.Writer, e *awsra.Enrollment, done awsReady) error {
 			"name": e.Name, "role_arn": e.RoleARN, "region": e.Region,
 			"certificate_expires": expires.UTC().Format(time.RFC3339),
 			"profile":             profile, "profile_configured": done.Configured,
-			"verified": done.Verified, "aws_login_files_remain": done.LoginFiles,
+			"verified": done.Verified, "default_uses_tsm": done.Default, "aws_login_files_remain": done.LoginFiles,
 			"credential_process": credentialProcess(e.Name),
 		})
 	}
@@ -78,8 +79,10 @@ func printAWSReady(stdout io.Writer, e *awsra.Enrollment, done awsReady) error {
 		fmt.Fprintf(stdout, "\nMake sure that ~/.aws/config has this profile:\n\n[profile %s]\nregion = %s\ncredential_process = %s\n\n",
 			profile, e.Region, credentialProcess(e.Name))
 	}
-	if done.Verified {
-		fmt.Fprintf(stdout, "Use it: add '--profile %s' to aws commands, or set AWS_PROFILE=%s.\n", profile, profile)
+	if done.Default {
+		fmt.Fprintln(stdout, "Use it: run aws commands as usual. They use tsm by default.")
+	} else if done.Verified {
+		fmt.Fprintf(stdout, "Use it: add '--profile %s' to aws commands, or run '%s'.\n", profile, awsCommand("default", e.Name))
 	} else {
 		fmt.Fprintf(stdout, "Try it: aws sts get-caller-identity --profile %s\n", profile)
 	}

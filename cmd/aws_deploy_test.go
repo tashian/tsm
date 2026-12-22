@@ -16,16 +16,17 @@ import (
 
 // fakeAWS imitates the aws CLI for one account.
 type fakeAWS struct {
-	t          *testing.T
-	account    string
-	arn        string
-	profiles   string
-	failDeploy bool
-	template   []byte
-	calls      []string
-	path       string // of the template file
-	loginDir   string // "" if aws login has no sessions
-	failTest   bool
+	t              *testing.T
+	account        string
+	arn            string
+	profiles       string
+	failDeploy     bool
+	template       []byte
+	calls          []string
+	path           string // of the template file
+	loginDir       string // "" if aws login has no sessions
+	failTest       bool
+	defaultProcess string
 }
 
 func newFakeAWS(t *testing.T) *fakeAWS {
@@ -50,6 +51,9 @@ func (f *fakeAWS) run(args ...string) ([]byte, error) {
 	case "configure list-profiles":
 		return []byte(f.profiles), nil
 	case "configure get":
+		if args[4] == "default" && f.defaultProcess != "" {
+			return []byte(f.defaultProcess + "\n"), nil
+		}
 		return nil, errors.New("not set")
 	case "configure set":
 		return nil, nil
@@ -100,6 +104,10 @@ func (f *fakeAWS) options(out *bytes.Buffer) awsDeployOptions {
 }
 
 func pendingAWS(t *testing.T) awsra.Store {
+	// No test may read or change the real AWS files.
+	dir := t.TempDir()
+	t.Setenv("AWS_CONFIG_FILE", filepath.Join(dir, "config"))
+	t.Setenv("AWS_SHARED_CREDENTIALS_FILE", filepath.Join(dir, "credentials"))
 	s := awsra.Store{Dir: t.TempDir()}
 	enrollAWS(t, awsDaemon(t), s, firstEnroll)
 	return s
@@ -202,6 +210,8 @@ func TestAWSDeploy_RenewalRefusesWrongLogins(t *testing.T) {
 func TestAWSEnroll_InteractiveDeploysOnlyAfterYes(t *testing.T) {
 	for _, yes := range []bool{false, true} {
 		s, f := awsra.Store{Dir: t.TempDir()}, newFakeAWS(t)
+		t.Setenv("AWS_CONFIG_FILE", filepath.Join(t.TempDir(), "config"))
+		t.Setenv("AWS_SHARED_CREDENTIALS_FILE", filepath.Join(t.TempDir(), "credentials"))
 		var out bytes.Buffer
 		opts := firstEnroll
 		opts.Name, opts.Deploy = "default", f.options(&out)
@@ -291,6 +301,9 @@ func TestAWSDeploy_TestsProfileThenOffersLogout(t *testing.T) {
 		opts.Account, opts.WriteConfig, opts.Interactive = f.account, true, c.interactive
 		if c.interactive {
 			opts.Confirm = func(title, description string, _ bool) (bool, error) {
+				if strings.HasPrefix(title, "Use tsm as the default") {
+					return false, nil
+				}
 				if !strings.Contains(description, "'aws logout --all'") {
 					t.Errorf("%s: unexpected question %q %q", name, title, description)
 				}
@@ -310,6 +323,61 @@ func TestAWSDeploy_TestsProfileThenOffersLogout(t *testing.T) {
 		if _, err := s.Load("default"); err != nil {
 			t.Errorf("%s: enrollment not saved: %v", name, err)
 		}
+	}
+}
+
+func TestAWSDefault(t *testing.T) {
+	const login = "[default]\nlogin_session = x\nregion = us-west-2\n"
+	for _, yes := range []bool{false, true} {
+		s, f := pendingAWS(t), newFakeAWS(t)
+		path := os.Getenv("AWS_CONFIG_FILE")
+		if err := os.WriteFile(path, []byte(login), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		var out bytes.Buffer
+		opts := f.options(&out)
+		opts.Account, opts.AdminProfile, opts.WriteConfig, opts.Interactive = f.account, "default", true, true
+		opts.Confirm = func(title, description string, _ bool) (bool, error) {
+			if !strings.Contains(title, "default") || !strings.Contains(description, "ReadOnlyAccess") || !strings.Contains(description, "'admin'") {
+				t.Errorf("question %q %q", title, description)
+			}
+			return yes, nil
+		}
+		if err := runAWSDeploy(s, opts); err != nil {
+			t.Fatal(err)
+		}
+		data, _ := os.ReadFile(path)
+		backups, _ := filepath.Glob(path + ".before-tsm-*")
+		if !yes {
+			if string(data) != login || len(backups) != 0 {
+				t.Errorf("changed after No:\n%s", data)
+			}
+			continue
+		}
+		if !strings.HasPrefix(string(data), "[profile admin]\nlogin_session = x\n") || !strings.Contains(string(data), "[default]\n") {
+			t.Errorf("config:\n%s", data)
+		}
+		if len(backups) != 1 {
+			t.Fatalf("backups = %v", backups)
+		}
+		if b, _ := os.ReadFile(backups[0]); string(b) != login {
+			t.Errorf("backup:\n%s", b)
+		}
+	}
+}
+
+func TestAWSDeploy_DefaultThatUsesTSMCannotDeploy(t *testing.T) {
+	s, f := pendingAWS(t), newFakeAWS(t)
+	f.defaultProcess = "/usr/local/bin/tsm aws credentials --name prod"
+	var out bytes.Buffer
+	opts := f.options(&out)
+	opts.AdminProfile, opts.Interactive = "", true
+	opts.Confirm = func(string, string, bool) (bool, error) { return false, nil }
+	if err := runAWSDeploy(s, opts); !errors.Is(err, errDeployDeclined) {
+		t.Fatal(err)
+	}
+	if f.count("sts get-caller-identity --profile admin") != 1 {
+		t.Errorf("calls = %v", f.calls)
 	}
 }
 
