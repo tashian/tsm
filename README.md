@@ -402,7 +402,7 @@ The scratch daemon exits after its idle timeout.
 
 ## Build from source
 
-You'll need macOS with Touch ID (Apple Silicon recommended), Go 1.26+, and Swift 5.9+ from the Xcode Command Line Tools.
+You'll need macOS with Touch ID (Apple Silicon recommended), Go 1.27.5+, and Swift 5.9+ from the Xcode Command Line Tools.
 Make sure `~/.local/bin` is on your `$PATH`.
 
 From the repo root:
