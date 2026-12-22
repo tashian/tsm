@@ -59,6 +59,20 @@ final class DaemonIdleQuitTests: XCTestCase {
         XCTAssertFalse(shouldQuit, "unlocked vault must not request quit even when no recent RPCs")
     }
 
+    func testShouldNotIdleQuitWhileAnAWSSessionIsLive() async throws {
+        let aws = AWSBroker(signer: MockAWSSigner(), accessLog: MockAccessLog(), startTime: { _ in 1 })
+        let daemon = Daemon(socketPath: tmpSocketPath(), idleQuitSeconds: 60, vault: makeVault(),
+                            aws: aws, idleTracker: IdleTracker(now: .distantPast))
+        _ = try await aws.sign(try AWSRequestFixture().parse(), keyBlob: Data(), enrollment: "e",
+                               sessionID: 7, peer: .unknown)
+        try await aws.store("creds", expiresAt: Date().addingTimeInterval(3600), enrollment: "e", sessionID: 7)
+        var quit = await daemon.shouldIdleQuit()
+        XCTAssertFalse(quit, "quitting would lose the AWS session")
+        await aws.lock(sessionID: 7)
+        quit = await daemon.shouldIdleQuit()
+        XCTAssertTrue(quit)
+    }
+
     // MARK: - Wiring (timer → notification → shutdown)
 
     func testRunReturnsWhenIdleQuitFires() async throws {

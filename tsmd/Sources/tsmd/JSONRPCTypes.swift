@@ -123,4 +123,5 @@ enum RPCErrorCode {
     static let authRequired = -32002
     static let secretNotFound = -32003
     static let authUnavailable = -32004
+    static let awsKeyUnusable = -32005
 }

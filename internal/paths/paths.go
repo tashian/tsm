@@ -22,6 +22,11 @@ func VaultFile() string {
 	return filepath.Join(dataDir(), "vault.enc")
 }
 
+// AWSDir returns the directory that holds AWS enrollments.
+func AWSDir() string {
+	return filepath.Join(dataDir(), "aws")
+}
+
 // AccessLog returns the path to the access log file.
 func AccessLog() string {
 	return filepath.Join(dataDir(), "access.log")

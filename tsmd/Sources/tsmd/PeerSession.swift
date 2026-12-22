@@ -35,6 +35,18 @@ enum PeerSession {
         return sid
     }
 
+    /// When the process started, in microseconds since 1970, or 0 if it is
+    /// gone. Uses sysctl because proc_pidinfo refuses processes of other
+    /// users, and a terminal's session leader is often login(1), as root.
+    static func startTime(of pid: pid_t) -> UInt64 {
+        var mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, pid]
+        var info = kinfo_proc()
+        var size = MemoryLayout<kinfo_proc>.stride
+        guard sysctl(&mib, u_int(mib.count), &info, &size, nil, 0) == 0, size > 0 else { return 0 }
+        let t = info.kp_proc.p_un.__p_starttime
+        return UInt64(t.tv_sec) * 1_000_000 + UInt64(t.tv_usec)
+    }
+
     /// Look up a process's parent pid via `proc_pidinfo(PROC_PIDTBSDINFO)`.
     /// Returns nil if the process is gone or info is unavailable.
     static func ppid(of pid: pid_t) -> pid_t? {

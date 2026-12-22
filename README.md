@@ -21,7 +21,7 @@ For individual secrets you'd rather approve on every read, there's a `[confirm]`
 
 `tsm` is small enough to audit.
 For comparison, Bitwarden is about 1.8 million lines of code.
-`tsm` is about 4,700 lines of Go and Swift, not counting tests.
+`tsm` is about 6,300 lines of Go and Swift, not counting tests.
 
 ## Install
 
@@ -229,6 +229,79 @@ ENVFILE=$(mktemp)
 tsm get gh-pat --format "env GITHUB_TOKEN" > "$ENVFILE"
 ```
 
+## AWS without stored keys
+
+`tsm aws` gets temporary AWS credentials through [IAM Roles Anywhere](https://docs.aws.amazon.com/rolesanywhere/latest/userguide/introduction.html).
+The private key is in your Mac's Secure Enclave and cannot leave it.
+One Touch ID activation starts a session of up to 12 hours.
+
+### Set up
+
+You need the AWS CLI and an AWS login that can manage CloudFormation, IAM, and Roles Anywhere.
+Keep that login after you set up `tsm`.
+You need it to renew the certificate, and `tsm` cannot replace it.
+
+```bash
+tsm aws enroll --region us-west-2 --policy ReadOnlyAccess
+```
+
+`--policy` sets what a session can do.
+Select the narrowest policy that you can use.
+
+This command creates the key and writes a CloudFormation template.
+It does not change your AWS account.
+It prints two commands: one deploys the template, and one finishes the setup on your Mac.
+Read the template before you deploy it.
+
+Then add the profile that `tsm aws link` prints to `~/.aws/config`:
+
+```ini
+[profile tsm]
+region = us-west-2
+credential_process = /path/to/tsm aws credentials
+```
+
+```bash
+aws sts get-caller-identity --profile tsm
+```
+
+To use a second account or role, add `--name`, for example `tsm aws enroll --name prod`.
+
+### Sessions
+
+An AWS session belongs to one terminal or agent session, as a vault unlock does.
+But it is separate from the vault:
+
+- It does not use the vault TTL. It continues until AWS expires it. To make sessions shorter, use `tsm aws enroll --duration 1h`.
+- It continues when the screen locks or the Mac sleeps, so that long agent jobs do not stop.
+- `tsm lock` ends it. A restart of `tsmd` also ends it, because `tsmd` keeps sessions only in memory.
+
+`tsm lock` does not revoke credentials that a process already has.
+They work until they expire.
+
+### Renew the certificate
+
+The certificate lasts two years.
+`tsm status` shows the date, and tells you when fewer than 30 days remain.
+After it expires, `aws` commands fail with a message that tells you to run:
+
+```bash
+tsm aws enroll
+```
+
+With no flags, this command keeps your settings and updates the same stack.
+Follow the steps that it prints.
+Use a different AWS login for them, because the expired profile cannot renew itself.
+
+Do the same if you add or remove a fingerprint.
+The key accepts only the fingerprints that were enrolled when you created it.
+
+### If you lose the Mac
+
+From a different computer, delete the CloudFormation stack.
+Its name starts with `tsm-`.
+This removes the trust anchor and the role.
+
 ## Security model
 
 The Go CLI (`tsm`) talks JSON-RPC over a Unix socket to a Swift daemon (`tsmd`) that it starts on demand.
@@ -276,7 +349,7 @@ With `--json`, the error looks like this:
 {"error":{"code":-32002,"name":"auth_required","message":"Authentication required"}}
 ```
 
-The `name` is `vault_locked`, `auth_required`, `secret_not_found`, `auth_unavailable`, or a JSON-RPC protocol error.
+The `name` is `vault_locked`, `auth_required`, `secret_not_found`, `auth_unavailable`, `aws_key_unusable`, or a JSON-RPC protocol error.
 Errors that don't come from the daemon have only a `message`.
 
 ## CI

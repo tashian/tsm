@@ -6,7 +6,9 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
+	"tsm/internal/awsra"
 	"tsm/internal/paths"
 )
 
@@ -28,7 +30,7 @@ func TestStatus_TextIncludesVersionAndVaultPath(t *testing.T) {
 	}
 
 	var buf bytes.Buffer
-	if err := runStatus(mock, &buf); err != nil {
+	if err := runStatus(mock, awsra.Store{Dir: t.TempDir()}, time.Now(), &buf); err != nil {
 		t.Fatal(err)
 	}
 
@@ -60,7 +62,7 @@ func TestStatus_JSONOmitsSecretCountWhenLocked(t *testing.T) {
 		},
 	}
 	var buf bytes.Buffer
-	if err := runStatus(mock, &buf); err != nil {
+	if err := runStatus(mock, awsra.Store{Dir: t.TempDir()}, time.Now(), &buf); err != nil {
 		t.Fatal(err)
 	}
 	var got map[string]any
@@ -79,7 +81,7 @@ func TestStatus_TextShowsSecretCountWhenUnlocked(t *testing.T) {
 		},
 	}
 	var buf bytes.Buffer
-	if err := runStatus(mock, &buf); err != nil {
+	if err := runStatus(mock, awsra.Store{Dir: t.TempDir()}, time.Now(), &buf); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(buf.String(), "Secrets: 7") {
@@ -108,7 +110,7 @@ func TestStatus_JSONIncludesVersionAndVaultPath(t *testing.T) {
 	}
 
 	var buf bytes.Buffer
-	if err := runStatus(mock, &buf); err != nil {
+	if err := runStatus(mock, awsra.Store{Dir: t.TempDir()}, time.Now(), &buf); err != nil {
 		t.Fatal(err)
 	}
 

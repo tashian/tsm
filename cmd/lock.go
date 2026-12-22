@@ -11,7 +11,7 @@ import (
 func newLockCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "lock",
-		Short: "Lock the vault immediately",
+		Short: "Lock the vault and end this session's AWS access",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return withClient(func(c client.Caller) error {
 				return runLock(c)

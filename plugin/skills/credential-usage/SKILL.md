@@ -64,6 +64,8 @@ curl -H @<(printf 'Authorization: Bearer %s\n' "$(tsm get gh-pat)") https://api.
 
 **`tsm get --format`** offers `env VAR`, `pgpass`, and `aws-credential-process`. It refuses a TTY and cannot be combined with `--to-file`, so redirect into a `mktemp` file. For AWS, put `credential_process = tsm get aws-prod --format aws-credential-process` under a profile in `~/.aws/config`.
 
+**AWS through `tsm aws`**: if `tsm status` shows an `AWS '<name>'` line, the user has AWS access with no stored key. Use the profile (`aws s3 ls --profile tsm`; `tsm-<name>` for other names; check `~/.aws/config`). Never run `tsm aws credentials` yourself; it prints credentials. The first `aws` command in a session prompts Touch ID once, so give one line of warning. If it fails because the certificate expired or the key is unusable, tell the user to run `tsm aws enroll` and follow its steps. They need a different AWS login for that. Do not deploy the stack unless they ask.
+
 **Writes its own env file** on startup (a test harness dumping `.env.test`): say so before launching, and delete that file when the process exits.
 
 **Owns its own OAuth flow** (`gcloud auth login`, `gh auth login`): use that, not the vault.

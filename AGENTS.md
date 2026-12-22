@@ -13,6 +13,7 @@ They communicate via newline-delimited JSON-RPC 2.0 over a Unix socket. The CLI 
 go.mod, main.go        # Go CLI entry
 cmd/                   # cobra subcommands (one file per command)
 internal/
+  awsra/               # AWS IAM Roles Anywhere: certificates, template, CreateSession
   client/              # JSON-RPC Unix socket client + Caller interface
   daemon/              # tsmd lifecycle (spawn, wait-for-socket)
   jsonrpc/             # JSON-RPC 2.0 types
@@ -67,6 +68,16 @@ The CLI's `normalize.Kebab(s)` derives an id from a display name. `tsm add` prom
 
 ### Vault file format
 Backward-compatible JSON. `Secret.displayName` has a custom decoder defaulting to `""` for vaults written before the field existed. Don't bump the envelope `version` field unless the format actually changes incompatibly.
+
+### AWS sessions (`tsm aws`)
+AWS sessions are independent of the vault. No `tsm aws` command calls `vault.unlock`, and the vault TTL, screen lock, and sleep do not end an AWS session. `vault.lock`, `vault.reset`, AWS's expiration, and daemon exit do.
+
+- **Split:** `tsmd` creates the Secure Enclave key, signs, and holds sessions in memory (`AWSBroker.swift`). The CLI makes certificates and is the only half that uses the network. Keep `tsmd` free of network code.
+- **The key needs no entitlement.** CryptoKit returns a Secure Enclave key as an encrypted blob, not a Keychain item. That is why `.biometryCurrentSet` works here with ad-hoc signing, and does not for the master key.
+- **`aws.sign` is not a general signing call.** `AWSSigningRequest` accepts only a CreateSession request, and takes the role and account for the dialog from the signed body. Keep it that way: the dialog must not show text that the client chose.
+- **Sessions are keyed by session id and leader start time,** because a pid can be reused within 12 hours.
+- **Renewal** is `tsm aws enroll` with no flags. It writes a pending enrollment, and `tsm aws link` puts it in use only if the stack's `CertificateSHA256` output matches. An expired certificate must fail before any Touch ID prompt.
+- `TestAWS_LiveSecureEnclave` (needs `TSM_INTEGRATION_TESTS=1`, a scratch `tsmd`, and a finger) tests a real signature.
 
 ## Conventions
 
