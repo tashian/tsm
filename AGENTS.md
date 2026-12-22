@@ -76,7 +76,8 @@ AWS sessions are independent of the vault. No `tsm aws` command calls `vault.unl
 - **The key needs no entitlement.** CryptoKit returns a Secure Enclave key as an encrypted blob, not a Keychain item. That is why `.biometryCurrentSet` works here with ad-hoc signing, and does not for the master key.
 - **`aws.sign` is not a general signing call.** `AWSSigningRequest` accepts only a CreateSession request, and takes the role and account for the dialog from the signed body. Keep it that way: the dialog must not show text that the client chose.
 - **Sessions are keyed by session id and leader start time,** because a pid can be reused within 12 hours.
-- **Renewal** is `tsm aws enroll` with no flags. It writes a pending enrollment, and `tsm aws link` puts it in use only if the stack's `CertificateSHA256` output matches. An expired certificate must fail before any Touch ID prompt.
+- **Renewal** is `tsm aws enroll` with no flags. It writes a pending enrollment, and `tsm aws deploy` (or `link`) puts it in use only if the stack's `CertificateSHA256` output matches. An expired certificate must fail before any Touch ID prompt.
+- **`tsm aws deploy` is the only command that changes AWS.** It runs the user's `aws` CLI. In a terminal it asks, with No as the default. Without one it needs `--account`, which must match the admin profile. Do not add a `--yes` flag or put this command on the plugin allowlist: the account must be visible in the agent's permission prompt.
 - `TestAWS_LiveSecureEnclave` (needs `TSM_INTEGRATION_TESTS=1`, a scratch `tsmd`, and a finger) tests a real signature.
 
 ## Conventions

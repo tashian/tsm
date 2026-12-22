@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"path/filepath"
 	"time"
 
 	"tsm/internal/awsra"
@@ -30,7 +29,7 @@ the vault's TTL, and it continues while the screen is locked.
 To set up, run 'tsm aws enroll' and follow the steps that it prints.`,
 	}
 	cmd.PersistentFlags().String("name", defaultAWSName, "enrollment name, if you use more than one account or role")
-	cmd.AddCommand(newAWSEnrollCmd(), newAWSLinkCmd(), newAWSCredentialsCmd(), newAWSRemoveCmd())
+	cmd.AddCommand(newAWSEnrollCmd(), newAWSDeployCmd(), newAWSLinkCmd(), newAWSCredentialsCmd(), newAWSRemoveCmd())
 	return cmd
 }
 
@@ -57,8 +56,8 @@ func loadAWS(store awsra.Store, name string) (*awsra.Enrollment, error) {
 		return e, err
 	}
 	if _, err := store.LoadPending(name); err == nil {
-		return nil, fmt.Errorf("AWS enrollment '%s' is not complete. Deploy its stack, then run '%s'.\nTo start again with a new certificate, run '%s'",
-			name, awsCommand("link", name), awsCommand("enroll", name))
+		return nil, fmt.Errorf("AWS enrollment '%s' is not complete. Run '%s'.\nTo start again with a new certificate, run '%s'",
+			name, awsCommand("deploy", name), awsCommand("enroll", name))
 	}
 	return nil, fmt.Errorf("no AWS enrollment '%s' on this Mac. Run '%s'", name, awsCommand("enroll", name))
 }
@@ -90,11 +89,4 @@ func handleAWSError(err error, name string) error {
 		return fmt.Errorf("%s\n%s", rpcErr.Message, renewAWS(name))
 	}
 	return handleError(err)
-}
-
-func shellPath(path string) string {
-	if abs, err := filepath.Abs(path); err == nil {
-		path = abs
-	}
-	return "'" + path + "'"
 }

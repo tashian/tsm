@@ -63,7 +63,7 @@ func countCalls(m *mockCaller, method string) (n int) {
 func enrollAWS(t *testing.T, m *mockCaller, s awsra.Store, opts awsEnrollOptions) string {
 	t.Helper()
 	var out bytes.Buffer
-	opts.Name, opts.Stdout = "default", &out
+	opts.Name, opts.Deploy.Stdout = "default", &out
 	if err := runAWSEnroll(m, s, opts); err != nil {
 		t.Fatal(err)
 	}
@@ -122,7 +122,7 @@ func TestAWS_EnrollLinkAndUse(t *testing.T) {
 	m, s := awsDaemon(t), awsra.Store{Dir: t.TempDir()}
 
 	text := enrollAWS(t, m, s, firstEnroll)
-	for _, want := range []string{"cloudformation deploy", "CAPABILITY_IAM", "| tsm aws link", "arn:aws:iam::aws:policy/ReadOnlyAccess"} {
+	for _, want := range []string{"tsm aws deploy --admin-profile ADMIN --account ACCOUNT", "cloudformation deploy", "CAPABILITY_IAM", "| tsm aws link", "arn:aws:iam::aws:policy/ReadOnlyAccess"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("enroll output is missing %q:\n%s", want, text)
 		}
@@ -224,7 +224,7 @@ func TestAWS_StatusShowsCertificate(t *testing.T) {
 
 func TestAWS_FirstEnrollNeedsRegionAndPolicy(t *testing.T) {
 	m, s := awsDaemon(t), awsra.Store{Dir: t.TempDir()}
-	err := runAWSEnroll(m, s, awsEnrollOptions{Name: "default", Now: awsNow, Stdout: io.Discard})
+	err := runAWSEnroll(m, s, awsEnrollOptions{Name: "default", Now: awsNow})
 	if err == nil || !strings.Contains(err.Error(), "--policy") || len(m.calls) != 0 {
 		t.Errorf("err = %v, calls = %v", err, m.calls)
 	}

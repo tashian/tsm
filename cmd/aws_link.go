@@ -52,22 +52,31 @@ func runAWSLink(store awsra.Store, name string, stdin io.Reader, stdout io.Write
 		return err
 	}
 
+	return printAWSReady(stdout, e, false)
+}
+
+// printAWSReady ends a setup or renewal. configured means that the AWS config
+// file already has the profile.
+func printAWSReady(stdout io.Writer, e *awsra.Enrollment, configured bool) error {
 	expires, err := e.Expires()
 	if err != nil {
 		return err
 	}
+	profile := awsProfile(e.Name)
 	if jsonOutput() {
 		return printJSONTo(stdout, map[string]any{
 			"name": e.Name, "role_arn": e.RoleARN, "region": e.Region,
 			"certificate_expires": expires.UTC().Format(time.RFC3339),
-			"credential_process":  credentialProcess(e.Name),
+			"profile":             profile, "profile_configured": configured,
+			"credential_process": credentialProcess(e.Name),
 		})
 	}
-	profile := awsProfile(e.Name)
-	fmt.Fprintf(stdout, "AWS enrollment '%s' is ready. Its certificate expires on %s.\n\n", e.Name, expires.Local().Format(time.DateOnly))
-	fmt.Fprintf(stdout, "If ~/.aws/config does not have this profile, add it:\n\n[profile %s]\nregion = %s\ncredential_process = %s\n\n",
-		profile, e.Region, credentialProcess(e.Name))
-	fmt.Fprintf(stdout, "Then try: aws sts get-caller-identity --profile %s\n", profile)
+	fmt.Fprintf(stdout, "AWS enrollment '%s' is ready. Its certificate expires on %s.\n", e.Name, expires.Local().Format(time.DateOnly))
+	if !configured {
+		fmt.Fprintf(stdout, "\nMake sure that ~/.aws/config has this profile:\n\n[profile %s]\nregion = %s\ncredential_process = %s\n\n",
+			profile, e.Region, credentialProcess(e.Name))
+	}
+	fmt.Fprintf(stdout, "Try it: aws sts get-caller-identity --profile %s\n", profile)
 	return nil
 }
 

@@ -32,7 +32,7 @@ func TestAWS_LiveSecureEnclave(t *testing.T) {
 	defer c.Close()
 	s := awsra.Store{Dir: t.TempDir()}
 	opts := firstEnroll
-	opts.Name, opts.Now, opts.Stdout = "default", time.Now(), &bytes.Buffer{}
+	opts.Name, opts.Now, opts.Deploy.Stdout = "default", time.Now(), &bytes.Buffer{}
 	if err := runAWSEnroll(c, s, opts); err != nil {
 		t.Fatal(err)
 	}

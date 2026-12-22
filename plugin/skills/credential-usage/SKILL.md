@@ -64,7 +64,14 @@ curl -H @<(printf 'Authorization: Bearer %s\n' "$(tsm get gh-pat)") https://api.
 
 **`tsm get --format`** offers `env VAR`, `pgpass`, and `aws-credential-process`. It refuses a TTY and cannot be combined with `--to-file`, so redirect into a `mktemp` file. For AWS, put `credential_process = tsm get aws-prod --format aws-credential-process` under a profile in `~/.aws/config`.
 
-**AWS through `tsm aws`**: if `tsm status` shows an `AWS '<name>'` line, the user has AWS access with no stored key. Use the profile (`aws s3 ls --profile tsm`; `tsm-<name>` for other names; check `~/.aws/config`). Never run `tsm aws credentials` yourself; it prints credentials. The first `aws` command in a session prompts Touch ID once, so give one line of warning. If it fails because the certificate expired or the key is unusable, tell the user to run `tsm aws enroll` and follow its steps. They need a different AWS login for that. Do not deploy the stack unless they ask.
+**AWS through `tsm aws`**: if `tsm status` shows an `AWS '<name>'` line, the user has AWS access with no stored key. Use the profile (`aws s3 ls --profile tsm`; `tsm-<name>` for other names; check `~/.aws/config`). Never run `tsm aws credentials` yourself; it prints credentials. The first `aws` command in a session prompts Touch ID once, so give one line of warning. If it fails because the certificate expired or the key is unusable, offer to renew it with the steps below, or the user can run `tsm aws enroll` in their own terminal.
+
+To set up or renew `tsm aws` when the user asks:
+
+1. Ask which AWS profile can manage IAM and CloudFormation (not `tsm`; `aws configure list-profiles` shows them). For a new setup, also ask for the region and the policy, and recommend the narrowest policy that does the job.
+2. `tsm aws enroll --region <region> --policy <policy> --admin-profile <profile> --json`. To renew, leave out `--region` and `--policy`. This changes nothing in AWS.
+3. Show the user `account`, `acting_as`, `policy_arn`, `region`, and the `template` path. Wait for a clear yes. A request to set it up is not approval of the account and policy.
+4. Run the `deploy_command` from the output unchanged. If it fails, fix the cause and run it again; do not enroll again. Then check with `aws sts get-caller-identity --profile <profile from the output>`, which prompts Touch ID.
 
 **Writes its own env file** on startup (a test harness dumping `.env.test`): say so before launching, and delete that file when the process exits.
 

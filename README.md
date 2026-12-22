@@ -249,11 +249,14 @@ tsm aws enroll --region us-west-2 --policy ReadOnlyAccess
 Select the narrowest policy that you can use.
 
 This command creates the key and writes a CloudFormation template.
-It does not change your AWS account.
-It prints two commands: one deploys the template, and one finishes the setup on your Mac.
-Read the template before you deploy it.
+It asks which AWS profile to deploy with, and shows the account, the policy, and the exact `aws` command.
+It changes your AWS account only if you answer Yes.
+If you answer No, it prints the commands so that you can run them yourself.
 
-Then add the profile that `tsm aws link` prints to `~/.aws/config`:
+If the deployment fails, correct the problem and run `tsm aws deploy`.
+
+`tsm` then offers to add this profile to your AWS config file.
+It does not change a profile that exists.
 
 ```ini
 [profile tsm]
@@ -266,6 +269,20 @@ aws sts get-caller-identity --profile tsm
 ```
 
 To use a second account or role, add `--name`, for example `tsm aws enroll --name prod`.
+
+### Set up with an agent
+
+Without a terminal, `tsm aws enroll` does not deploy.
+It prints the plan and a command that names the AWS account:
+
+```bash
+tsm aws enroll --region us-west-2 --policy ReadOnlyAccess --admin-profile admin --json
+tsm aws deploy --admin-profile admin --account 123456789012 --write-config
+```
+
+`tsm aws deploy` stops if the profile is for a different account.
+The plugin does not auto-approve these commands, so Claude Code asks you before it runs them.
+Examine the account and the policy before you approve.
 
 ### Sessions
 
@@ -290,8 +307,7 @@ tsm aws enroll
 ```
 
 With no flags, this command keeps your settings and updates the same stack.
-Follow the steps that it prints.
-Use a different AWS login for them, because the expired profile cannot renew itself.
+Use a different AWS login to deploy it, because the expired profile cannot renew itself.
 
 Do the same if you add or remove a fingerprint.
 The key accepts only the fingerprints that were enrolled when you created it.

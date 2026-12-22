@@ -24,6 +24,8 @@ The `tsm` CLI and the `tsmd` daemon communicate with each other through a Unix s
 
 The `tsm` CLI makes one type of network connection, and only if you set up `tsm aws`. To start an AWS session, it sends a signed request to AWS IAM Roles Anywhere in the region that you selected. The request contains your certificate and the names of your AWS role, profile, and trust anchor. It does not contain data from the vault.
 
+When you approve a deployment, `tsm aws enroll` or `tsm aws deploy` runs the `aws` CLI on your Mac. The `aws` CLI sends the CloudFormation template to AWS with the profile that you selected. tsm does not read the credentials of that profile.
+
 ## The Claude Code plugin
 
 The plugin contains one skill and a permission list. The plugin does not contain code that runs.

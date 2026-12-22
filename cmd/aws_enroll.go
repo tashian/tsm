@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"os"
 	"time"
 
 	"tsm/internal/awsra"
@@ -24,7 +23,7 @@ type awsEnrollOptions struct {
 	Duration time.Duration // 0: same, or 12h
 	Days     int           // 0: same, or 730
 	Now      time.Time
-	Stdout   io.Writer
+	Deploy   awsDeployOptions
 }
 
 func newAWSEnrollCmd() *cobra.Command {
@@ -32,19 +31,26 @@ func newAWSEnrollCmd() *cobra.Command {
 		Use:   "enroll",
 		Short: "Create or renew this Mac's AWS key and certificate",
 		Long: `Creates a key in the Secure Enclave and a certificate for it, and writes a
-CloudFormation template. This command changes nothing in AWS. It prints the
-commands that deploy the template and finish the setup.
+CloudFormation template. In a terminal, it then shows the plan and asks before
+it deploys the template with the aws CLI.
+
+Without a terminal, or with --json, it changes nothing in AWS. It prints the
+plan and the 'tsm aws deploy' command to run after the user approves. Give
+--admin-profile to include the AWS account in the plan.
 
 To renew, run it again with no flags. The region, policy, and other settings
-stay the same, and the current certificate works until 'tsm aws link'.
+stay the same, and the current certificate works until the new
+one is deployed.
 
 Examples:
   tsm aws enroll --region us-west-2 --policy ReadOnlyAccess
-  tsm aws enroll`,
+  tsm aws enroll
+  tsm aws enroll --admin-profile admin --json`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			opts := awsEnrollOptions{Now: time.Now(), Stdout: os.Stdout}
-			opts.Name, _ = cmd.Flags().GetString("name")
+			name, _ := cmd.Flags().GetString("name")
+			opts := awsEnrollOptions{Name: name, Now: time.Now(), Deploy: defaultAWSDeployOptions(name)}
+			opts.Deploy.AdminProfile, _ = cmd.Flags().GetString("admin-profile")
 			opts.Region, _ = cmd.Flags().GetString("region")
 			opts.Policy, _ = cmd.Flags().GetString("policy")
 			opts.Duration, _ = cmd.Flags().GetDuration("duration")
@@ -54,6 +60,7 @@ Examples:
 			})
 		},
 	}
+	cmd.Flags().String("admin-profile", "", "AWS CLI profile to deploy with")
 	cmd.Flags().String("region", "", "AWS region, for example us-west-2")
 	cmd.Flags().String("policy", "", "AWS managed policy name or policy ARN: what a session can do")
 	cmd.Flags().Duration("duration", 0, "session length, 15m to 12h (default 12h)")
@@ -65,6 +72,19 @@ func runAWSEnroll(c client.Caller, store awsra.Store, opts awsEnrollOptions) err
 	e, renewal, err := newAWSEnrollment(store, opts)
 	if err != nil {
 		return err
+	}
+
+	// Look up the account before making a key, so a wrong profile fails early.
+	d := opts.Deploy
+	var id *awsIdentity
+	if d.AdminProfile != "" {
+		current, err := currentAWS(store, e.Name)
+		if err != nil {
+			return err
+		}
+		if id, err = adminIdentity(d.AWS, d.AdminProfile, e.Name, current); err != nil {
+			return err
+		}
 	}
 
 	var key struct {
@@ -90,7 +110,13 @@ func runAWSEnroll(c client.Caller, store awsra.Store, opts awsEnrollOptions) err
 	if err := store.SavePending(e, template); err != nil {
 		return err
 	}
-	return printAWSEnroll(opts.Stdout, e, store.TemplatePath(e.Name), renewal)
+	if d.Interactive {
+		err := runAWSDeploy(store, d)
+		if !errors.Is(err, errDeployDeclined) {
+			return err
+		}
+	}
+	return printAWSEnroll(d.Stdout, e, store.TemplatePath(e.Name), renewal, d.AdminProfile, id)
 }
 
 // newAWSEnrollment starts from the current enrollment, if there is one, so a
@@ -141,27 +167,35 @@ func newAWSEnrollment(store awsra.Store, opts awsEnrollOptions) (e *awsra.Enroll
 	return e, renewal, e.Validate()
 }
 
-func printAWSEnroll(w io.Writer, e *awsra.Enrollment, templatePath string, renewal bool) error {
-	deploy := fmt.Sprintf("aws cloudformation deploy --profile ADMIN --region %s --stack-name %s --capabilities CAPABILITY_IAM --template-file %s",
-		e.Region, e.CommonName, shellPath(templatePath))
-	link := fmt.Sprintf("aws cloudformation describe-stacks --profile ADMIN --region %s --stack-name %s --query 'Stacks[0].Outputs' --output json | %s",
-		e.Region, e.CommonName, awsCommand("link", e.Name))
-
+// printAWSEnroll shows the plan and the commands that carry it out. id is nil
+// if the caller gave no admin profile.
+func printAWSEnroll(w io.Writer, e *awsra.Enrollment, templatePath string, renewal bool, adminProfile string, id *awsIdentity) error {
+	profile, account := "ADMIN", "ACCOUNT"
+	if id != nil {
+		profile, account = adminProfile, id.Account
+	}
+	deploy := approvedDeployCommand(e.Name, profile, account)
+	manual := []string{
+		"aws " + shellJoin(awsDeployArgs(e, profile, templatePath)),
+		fmt.Sprintf("aws cloudformation describe-stacks --profile %s --region %s --stack-name %s --query 'Stacks[0].Outputs' --output json | %s",
+			shellQuote(profile), e.Region, e.CommonName, awsCommand("link", e.Name)),
+	}
 	if jsonOutput() {
-		return printJSONTo(w, map[string]any{
+		out := map[string]any{
 			"name": e.Name, "renewal": renewal, "stack_name": e.CommonName, "region": e.Region,
-			"policy_arn": e.PolicyARN, "template": templatePath,
-			"deploy_command": deploy, "link_command": link,
-		})
+			"policy_arn": e.PolicyARN, "duration_seconds": e.DurationSeconds, "template": templatePath,
+			"deploy_command": deploy, "manual_commands": manual,
+		}
+		if id != nil {
+			out["account"], out["acting_as"] = id.Account, id.Arn
+		}
+		return printJSONTo(w, out)
 	}
-	if renewal {
-		fmt.Fprintf(w, "New certificate for AWS enrollment '%s'. The current one stays in use until step 2.\n", e.Name)
-	} else {
-		fmt.Fprintf(w, "Certificate created for AWS enrollment '%s'. Nothing in AWS has changed yet.\n", e.Name)
+	fmt.Fprintf(w, "Nothing in AWS has changed yet.\n\n%s\n", awsPlan(e, renewal, id, templatePath))
+	fmt.Fprintf(w, "After the user approves the account and policy, deploy and finish with:\n\n  %s\n\n", deploy)
+	if id == nil {
+		fmt.Fprintf(w, "ADMIN is an AWS CLI profile that can manage CloudFormation, IAM, and Roles\nAnywhere, not '%s'. ACCOUNT is its AWS account id.\n\n", awsProfile(e.Name))
 	}
-	fmt.Fprintf(w, "Sessions: %s, with policy %s\n\n", time.Duration(e.DurationSeconds)*time.Second, e.PolicyARN)
-	fmt.Fprintf(w, "ADMIN is an AWS CLI profile that can manage CloudFormation, IAM, and Roles Anywhere.\nDo not use the '%s' profile.\n\n", awsProfile(e.Name))
-	fmt.Fprintf(w, "1. Read the template, then deploy it:\n\n   %s\n\n", deploy)
-	fmt.Fprintf(w, "2. Finish on this Mac:\n\n   %s\n", link)
+	fmt.Fprintf(w, "Or run the aws commands yourself:\n\n  %s\n  %s\n", manual[0], manual[1])
 	return nil
 }
