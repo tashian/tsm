@@ -10,8 +10,8 @@ import IOKit.pwr_mgt
 private let ioMsgWillSleep: UInt32 = 0xE000_0280  // kIOMessageSystemWillSleep
 private let ioMsgCanSleep:  UInt32 = 0xE000_0270  // kIOMessageCanSystemSleep
 
-/// Monitors macOS system events that should trigger an immediate vault lock:
-/// screen lock and impending system sleep. Starts observing on `start()`,
+/// Monitors macOS system events that mean the user may be away:
+/// screen lock and impending system sleep. The vault decides whether to lock. Starts observing on `start()`,
 /// tears down on `stop()`. The `onLock` closure is called on a background
 /// queue; callers must hop to the actor / queue they need.
 final class SystemEvents: @unchecked Sendable {

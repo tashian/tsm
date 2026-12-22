@@ -221,6 +221,33 @@ final class IntegrationTests: XCTestCase {
         }
     }
 
+    func testConfigSetLockOnAwayLeavesTTLUnchanged() async throws {
+        let sid: pid_t = 5005
+        _ = await rpc("vault.init", sessionID: sid)
+        _ = await rpc("vault.config.set", params: ["ttl_seconds": .int(7200)], sessionID: sid)
+
+        let setResp = await rpc("vault.config.set",
+                                params: ["lock_on_away": .bool(false)],
+                                sessionID: sid)
+        XCTAssertNil(setResp.error)
+
+        let getResp = await rpc("vault.config.get", sessionID: sid)
+        XCTAssertEqual(getResp.result,
+                       .object(["ttl_seconds": .int(7200), "lock_on_away": .bool(false)]))
+    }
+
+    func testConfigSetRejectsMissingOrMistypedParams() async throws {
+        let sid: pid_t = 5006
+        _ = await rpc("vault.init", sessionID: sid)
+
+        let empty = await rpc("vault.config.set", params: [:], sessionID: sid)
+        XCTAssertNotNil(empty.error)
+        let mistyped = await rpc("vault.config.set",
+                                 params: ["ttl_seconds": .int(60), "lock_on_away": .string("no")],
+                                 sessionID: sid)
+        XCTAssertNotNil(mistyped.error)
+    }
+
     func testConfigSetWhileLockedFails() async throws {
         let sid: pid_t = 5004
         _ = await rpc("vault.init", sessionID: sid)

@@ -80,9 +80,12 @@ struct VaultData: Codable, Equatable, Sendable {
 
 struct VaultConfig: Codable, Equatable, Sendable {
     var ttlSeconds: Int = 1800
+    /// Lock every session when the screen locks or the system goes to sleep.
+    var lockOnAway: Bool = true
 
     enum CodingKeys: String, CodingKey {
         case ttlSeconds = "ttl_seconds"
+        case lockOnAway = "lock_on_away"
     }
 
     // Custom decoder so old vaults written with ttl_hours (or no config key at
@@ -90,10 +93,12 @@ struct VaultConfig: Codable, Equatable, Sendable {
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         self.ttlSeconds = try c.decodeIfPresent(Int.self, forKey: .ttlSeconds) ?? 1800
+        self.lockOnAway = try c.decodeIfPresent(Bool.self, forKey: .lockOnAway) ?? true
     }
 
-    init(ttlSeconds: Int = 1800) {
+    init(ttlSeconds: Int = 1800, lockOnAway: Bool = true) {
         self.ttlSeconds = ttlSeconds
+        self.lockOnAway = lockOnAway
     }
 }
 

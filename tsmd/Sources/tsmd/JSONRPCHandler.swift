@@ -116,14 +116,24 @@ actor JSONRPCHandler {
 
         case "vault.config.get":
             let cfg = try await vault.getConfig(sessionID: sessionID)
-            return .object(["ttl_seconds": .int(cfg.ttlSeconds)])
+            return configJSON(cfg)
 
         case "vault.config.set":
-            guard let ttl = req.param("ttl_seconds")?.intValue else {
-                throw VaultError.invalidConfig("Missing or non-integer 'ttl_seconds' parameter")
+            let ttlParam = req.param("ttl_seconds")
+            let lockParam = req.param("lock_on_away")
+            guard ttlParam != nil || lockParam != nil else {
+                throw VaultError.invalidConfig("Missing 'ttl_seconds' or 'lock_on_away' parameter")
             }
-            let cfg = try await vault.setConfig(ttlSeconds: ttl, sessionID: sessionID)
-            return .object(["ttl_seconds": .int(cfg.ttlSeconds)])
+            if ttlParam != nil && ttlParam?.intValue == nil {
+                throw VaultError.invalidConfig("'ttl_seconds' must be an integer")
+            }
+            if lockParam != nil && lockParam?.boolValue == nil {
+                throw VaultError.invalidConfig("'lock_on_away' must be a boolean")
+            }
+            let cfg = try await vault.setConfig(ttlSeconds: ttlParam?.intValue,
+                                                lockOnAway: lockParam?.boolValue,
+                                                sessionID: sessionID)
+            return configJSON(cfg)
 
         case "vault.reset":
             // sessionID intentionally omitted: reset is gated by Touch ID
@@ -198,6 +208,10 @@ actor JSONRPCHandler {
                 message: msg
             )
         }
+    }
+
+    private func configJSON(_ cfg: VaultConfig) -> JSONValue {
+        .object(["ttl_seconds": .int(cfg.ttlSeconds), "lock_on_away": .bool(cfg.lockOnAway)])
     }
 
     private func encodeToJSONValue<T: Encodable>(_ value: T) -> JSONValue {
