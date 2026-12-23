@@ -64,7 +64,17 @@ curl -H @<(printf 'Authorization: Bearer %s\n' "$(tsm get gh-pat)") https://api.
 
 **`tsm get --format`** offers `env VAR`, `pgpass`, and `aws-credential-process`. It refuses a TTY and cannot be combined with `--to-file`, so redirect into a `mktemp` file. For AWS, put `credential_process = tsm get aws-prod --format aws-credential-process` under a profile in `~/.aws/config`.
 
-**AWS through `tsm aws`**: if `tsm status` shows an `AWS '<name>'` line, the user has AWS access with no stored key. Use the profile (`aws s3 ls --profile tsm`; `tsm-<name>` for other names; check `~/.aws/config`). Never run `tsm aws credentials` yourself; it prints credentials. The first `aws` command in a session prompts Touch ID once, so give one line of warning. That session has the enrolled length (12 hours by default). For a short task, or if the user wants less, run `tsm aws unlock --duration 1h` first (add `--name <name>` for other names); it prompts Touch ID itself. If it fails because the certificate expired or the key is unusable, offer to renew it with the steps below, or the user can run `tsm aws enroll` in their own terminal.
+**AWS through `tsm aws`**: if `tsm status` shows an `AWS '<name>'` line, the user has AWS access with no stored key. Use the profile (`aws s3 ls --profile tsm`; `tsm-<name>` for other names; check `~/.aws/config`). Never run `tsm aws credentials` yourself; it prints credentials. The first `aws` command in a session prompts Touch ID once, so give one line of warning. That session has the enrolled length (12 hours by default). `tsm aws unlock --duration 1h` starts a shorter one (add `--name <name>` for other names); it prompts Touch ID itself. If it fails because the certificate expired or the key is unusable, offer to renew it with the steps below, or the user can run `tsm aws enroll` in their own terminal.
+
+When `tsm aws` is set up:
+
+- **Just run the `aws` command.** Do not run `aws login` or `aws configure`, and do not edit `~/.aws/config`, to get access. `aws login` refuses a profile that uses tsm and suggests a new profile name; do not do that. It opens the user's browser and keeps a session in a plaintext file that needs no Touch ID.
+- **One approval covers the whole session.** Each later `aws` command runs with no prompt. Before a command that deletes or changes something the user did not ask for, stop and ask.
+- **Prefer a short session.** If the task needs less than the enrolled length, run `tsm aws unlock --duration 1h` first.
+- **On `AccessDenied`, stop.** Tell the user which action was denied. Do not switch to a different profile, such as `admin`, or sign in another way, unless the user tells you to.
+- **If the user cancels the Touch ID prompt, or it times out, do not try again.** Ask first.
+
+Use `aws login` only to set up or renew, as below, and only after the user agrees.
 
 To set up or renew `tsm aws` when the user asks:
 
