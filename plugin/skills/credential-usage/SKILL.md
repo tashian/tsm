@@ -64,7 +64,7 @@ curl -H @<(printf 'Authorization: Bearer %s\n' "$(tsm get gh-pat)") https://api.
 
 **`tsm get --format`** offers `env VAR`, `pgpass`, and `aws-credential-process`. It refuses a TTY and cannot be combined with `--to-file`, so redirect into a `mktemp` file. For AWS, put `credential_process = tsm get aws-prod --format aws-credential-process` under a profile in `~/.aws/config`.
 
-**AWS through `tsm aws`**: if `tsm status` shows an `AWS '<name>'` line, the user has AWS access with no stored key. Use the profile (`aws s3 ls --profile tsm`; `tsm-<name>` for other names; check `~/.aws/config`). Never run `tsm aws credentials` yourself; it prints credentials. The first `aws` command in a session prompts Touch ID once, so give one line of warning. If it fails because the certificate expired or the key is unusable, offer to renew it with the steps below, or the user can run `tsm aws enroll` in their own terminal.
+**AWS through `tsm aws`**: if `tsm status` shows an `AWS '<name>'` line, the user has AWS access with no stored key. Use the profile (`aws s3 ls --profile tsm`; `tsm-<name>` for other names; check `~/.aws/config`). Never run `tsm aws credentials` yourself; it prints credentials. The first `aws` command in a session prompts Touch ID once, so give one line of warning. That session has the enrolled length (12 hours by default). For a short task, or if the user wants less, run `tsm aws unlock --duration 1h` first (add `--name <name>` for other names); it prompts Touch ID itself. If it fails because the certificate expired or the key is unusable, offer to renew it with the steps below, or the user can run `tsm aws enroll` in their own terminal.
 
 To set up or renew `tsm aws` when the user asks:
 

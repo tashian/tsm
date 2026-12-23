@@ -335,12 +335,15 @@ Examine the account and the policy before you approve.
 An AWS session belongs to one terminal or agent session, as a vault unlock does.
 But it is separate from the vault:
 
-- It does not use the vault TTL. It continues until AWS expires it. To make sessions shorter, use `tsm aws enroll --duration 1h`.
+- It does not use the vault TTL. It continues until AWS expires it, 12 hours after the start by default.
+- To start a shorter session, run `tsm aws unlock --duration 1h` before you use `aws`. The minimum is 15 minutes.
+- To make all new sessions shorter, use `tsm aws enroll --duration 1h`. This also sets the maximum for `tsm aws unlock`.
 - It continues when the screen locks or the Mac sleeps, so that long agent jobs do not stop.
 - `tsm lock` ends it. A restart of `tsmd` also ends it, because `tsmd` keeps sessions only in memory.
 
 `tsm lock` does not revoke credentials that a process already has.
 They work until they expire.
+This is also true for the previous session if you run `tsm aws unlock --duration` while one is active.
 
 ### Renew the certificate
 
