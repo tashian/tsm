@@ -34,13 +34,15 @@ type Credentials struct {
 	Expiration      time.Time
 }
 
-func NewRequest(e *Enrollment, now time.Time) (*Request, error) {
+// NewRequest asks for a session of the given length, which must not be more
+// than the enrollment permits.
+func NewRequest(e *Enrollment, duration time.Duration, now time.Time) (*Request, error) {
 	cert, err := e.cert()
 	if err != nil {
 		return nil, err
 	}
 	body, err := json.Marshal(map[string]any{
-		"durationSeconds": e.DurationSeconds,
+		"durationSeconds": int(duration / time.Second),
 		"profileArn":      e.ProfileARN,
 		"roleArn":         e.RoleARN,
 		"trustAnchorArn":  e.TrustAnchorARN,

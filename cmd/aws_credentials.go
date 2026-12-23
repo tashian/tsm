@@ -51,59 +51,77 @@ func runAWSCredentials(c client.Caller, store awsra.Store, opts awsCredentialsOp
 	if opts.StdoutTTY {
 		return fmt.Errorf("refusing to write AWS credentials to terminal\nUse the profile: aws sts get-caller-identity --profile %s", awsProfile(opts.Name))
 	}
-	if _, err := loadAWS(store, opts.Name); err != nil {
+	out, _, err := awsSession(c, store, opts, 0)
+	if err != nil {
 		return err
+	}
+	_, err = fmt.Fprintln(opts.Stdout, out)
+	return err
+}
+
+// awsSession returns this session's credentials as JSON, and the end of a new
+// session. It starts one if there is none, or if the user selected a duration.
+func awsSession(c client.Caller, store awsra.Store, opts awsCredentialsOptions, duration time.Duration) (string, *time.Time, error) {
+	if _, err := loadAWS(store, opts.Name); err != nil {
+		return "", nil, err
 	}
 
 	// Without the lock, each of several aws commands that start together
 	// would show its own Touch ID dialog.
 	unlock, err := lockFile(store.LockPath(opts.Name))
 	if err != nil {
-		return err
+		return "", nil, err
 	}
 	defer unlock()
 
 	// Load again: a renewal can finish while this process waits for the lock.
 	e, err := loadAWS(store, opts.Name)
 	if err != nil {
-		return err
+		return "", nil, err
 	}
 	id := map[string]any{"enrollment": e.ID()}
 	var cached struct {
 		Credentials *string `json:"credentials"`
 	}
-	if err := c.Call("aws.session.get", id, &cached); err != nil {
-		return handleError(err)
-	}
-	if cached.Credentials != nil {
-		_, err := fmt.Fprintln(opts.Stdout, *cached.Credentials)
-		return err
+	if duration == 0 {
+		if err := c.Call("aws.session.get", id, &cached); err != nil {
+			return "", nil, handleError(err)
+		}
+		if cached.Credentials != nil {
+			return *cached.Credentials, nil, nil
+		}
 	}
 
 	if err := checkAWSCertificate(e, opts.Now()); err != nil {
-		return err
+		return "", nil, err
 	}
-	creds, err := startAWSSession(c, e, opts)
+	longest := time.Duration(e.DurationSeconds) * time.Second
+	if duration == 0 {
+		duration = longest
+	} else if duration > longest {
+		return "", nil, fmt.Errorf("enrollment '%s' permits sessions of up to %s. To change that (12h at most), run '%s --duration <length>'",
+			e.Name, sessionLength(e), awsCommand("enroll", e.Name))
+	}
+	creds, err := startAWSSession(c, e, opts, duration)
 	if err != nil {
-		return err
+		return "", nil, err
 	}
 	out, err := json.Marshal(creds)
 	if err != nil {
-		return err
+		return "", nil, err
 	}
 	if err := c.Call("aws.session.put", map[string]any{
 		"enrollment":  e.ID(),
 		"credentials": string(out),
 		"expires_at":  creds.Expiration.Unix(),
 	}, nil); err != nil {
-		return handleError(err)
+		return "", nil, handleError(err)
 	}
-	_, err = fmt.Fprintln(opts.Stdout, string(out))
-	return err
+	return string(out), &creds.Expiration, nil
 }
 
-func startAWSSession(c client.Caller, e *awsra.Enrollment, opts awsCredentialsOptions) (*awsra.Credentials, error) {
-	req, err := awsra.NewRequest(e, opts.Now())
+func startAWSSession(c client.Caller, e *awsra.Enrollment, opts awsCredentialsOptions, duration time.Duration) (*awsra.Credentials, error) {
+	req, err := awsra.NewRequest(e, duration, opts.Now())
 	if err != nil {
 		return nil, err
 	}

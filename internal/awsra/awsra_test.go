@@ -193,7 +193,7 @@ func send(t *testing.T, status int, body string) (*Credentials, *http.Request, e
 	if err := e.Link(outputs(t, e, nil)); err != nil {
 		t.Fatal(err)
 	}
-	r, err := NewRequest(e, now)
+	r, err := NewRequest(e, 12*time.Hour, now)
 	if err != nil {
 		t.Fatal(err)
 	}
